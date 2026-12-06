@@ -28,4 +28,4 @@ package-dir = {"" = "src"}
 packages = ["speedrunpapi", "speedrunpapi.verifiers", "speedrunpapi.verifiers.onnx", "speedrunpapi.verifiers.determinism"]
 
 [tool.setuptools.package-data]
-speedrunpapi = ["speedrunpapi.mjs", "colony-jobs.mjs"]
+speedrunpapi = ["speedrunpapi.mjs"]

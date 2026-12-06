@@ -56,6 +56,10 @@ speedrunpapi scan build/withdraw.r1cs
 speedrunpapi scan circuit.circom --json
 speedrunpapi scan circuit.circom --report out/circuit.report.json
 speedrunpapi verify out/circuit.report.json --source out/circuit.r1cs
+
+# Offline mathematical proof-bundle and ONNX plan replay
+speedrunpapi check examples/m02-tap-span.math examples/m02-tap-span.result.json
+speedrunpapi verify-onnx proofs/hosted-onnx-production-20261110/source.onnx proofs/hosted-onnx-production-20261110/artifacts
 ```
 
 | Option | Effect |
@@ -157,13 +161,13 @@ python3 "$(npm root -g)/speedrunpapi/verifiers/determinism/determinism_check.py"
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: colony-technology/speedrunpapi@v0.7.6
+- uses: colony-technology/speedrunpapi@v0.8.0
   with:
     file: circuits/main.circom
     include: node_modules/circomlib/circuits
 ```
 
-The Action installs the pinned circom compiler, scans, uploads the report, and fails on `Broken`. Set `fail_on_unknown: true` to require `Certified`. Supplying `api_key` additionally requests a signed certificate.
+The Action installs the pinned circom compiler, scans locally, uploads the report, and fails on `Broken`. Set `fail_on_unknown: true` to require `Certified`.
 
 
 ## earlier versions
