@@ -1,6 +1,6 @@
 # speedrunpapi
 
-speedrunpapi, the universal engine: exact results with independent proofs, by [colony.technology](https://colony.technology). It runs output determinism for Circom and R1CS, bounded exact mathematics, bit-exact ONNX plans, audited arithmetic cores, circuit blocks with proofs, and exact models.
+speedrunpapi is the local universal engine from [colony.technology](https://colony.technology) for building and verifying exact native programs and arithmetic circuits in **Softspace**. Every scan, proof check, and ONNX plan verification runs locally on your machine with zero remote API calls.
 
 An under-constrained circuit accepts more than one output for the same input, so the prover decides the result instead of the circuit. `speedrunpapi` checks that property on the constraint system the compiler emits and returns one of three verdicts.
 
@@ -35,7 +35,7 @@ git clone https://github.com/colony-technology/speedrunpapi && cd speedrunpapi
 speedrunpapi scan examples/iszero.circom examples/decoder.circom examples/modsum-safe.circom
 ```
 
-Exit status is `0` when every file is `Certified`, `2` if any is `Broken`, `3` if any is `Unknown`, `1` on error. Analysis runs on your machine; nothing is uploaded unless you supply an API key for a signed certificate.
+Exit status is `0` when every file is `Certified`, `2` if any is `Broken`, `3` if any is `Unknown`, `1` on error. Every scan and proof check executes locally on your machine with zero remote API calls.
 
 ## usage
 
@@ -56,7 +56,10 @@ speedrunpapi scan build/withdraw.r1cs
 speedrunpapi scan circuit.circom --json
 speedrunpapi scan circuit.circom --report out/circuit.report.json
 speedrunpapi verify out/circuit.report.json --source out/circuit.r1cs
-speedrunpapi credits buy
+
+# Offline mathematical proof-bundle and ONNX plan replay
+speedrunpapi check examples/m02-tap-span.math examples/m02-tap-span.result.json
+speedrunpapi verify-onnx proofs/hosted-onnx-production-20261110/source.onnx proofs/hosted-onnx-production-20261110/artifacts
 ```
 
 | Option | Effect |
@@ -158,34 +161,19 @@ python3 "$(npm root -g)/speedrunpapi/verifiers/determinism/determinism_check.py"
 
 ```yaml
 - uses: actions/checkout@v4
-- uses: colony-technology/speedrunpapi@v0.7.6
+- uses: colony-technology/speedrunpapi@v0.8.0
   with:
     file: circuits/main.circom
     include: node_modules/circomlib/circuits
 ```
 
-The Action installs the pinned circom compiler, scans, uploads the report, and fails on `Broken`. Set `fail_on_unknown: true` to require `Certified`. Supplying `api_key` additionally requests a signed certificate.
+The Action installs the pinned circom compiler, scans locally, uploads the report, and fails on `Broken`. Set `fail_on_unknown: true` to require `Certified`.
 
-## signed certificates
-
-Local analysis is free. A paid API key adds an Ed25519-signed statement from colony.technology that its service replayed your derivation, or re-evaluated your witness pair, against the R1CS you submitted:
-
-```sh
-export COLONY_API_KEY=...
-speedrunpapi scan circuit.circom --require-signed
-```
-
-The service signs only `Certified` and `Broken` results that its verifier re-checks. The certificate names the R1CS digest, the derivation digest and any assumptions; the source file name and compiler are recorded as client-declared, because the service cannot run your compiler. Uploads are limited to 8 MiB of R1CS; larger circuits are checked locally with `verify` and the Python checker. Certificate status and revocations are public at `api.colony.technology/v1/certificates/status` and `/v1/revocations`.
-
-To check a certificate offline, `node "$(npm root -g)/speedrunpapi/verifiers/cert/verify.mjs" certificate.json circuit.r1cs` (or `node verifiers/cert/verify.mjs …` from a clone of this repository) verifies the Ed25519 signature against the pinned public key and that the certificate names the digest of your file. The signature identifies the issuer. The report supports independent re-checking of the result. Credit packs: [colony.technology/packs](https://colony.technology/packs).
 
 ## earlier versions
 
 Before 0.7.1, sources were classified by template name and keyword. A circuit with unconstrained outputs could receive `Certified`. Certificates issued before 0.7.1 have been revoked. Scan again with 0.7.1 or later. [Release notes](https://github.com/colony-technology/speedrunpapi/releases).
 
-## hosted jobs
-
-The hosted-job client (`run`, `solve`, `quote`, `optimize`, `status`, `result`, `check`) and the offline ONNX checker (`verify-onnx`) are described in [docs/hosted-jobs.md](docs/hosted-jobs.md).
 
 ## exact embeddings
 
@@ -299,3 +287,13 @@ For direct contract work, write lmtlssss@colony.technology.
 
 [Terms](https://colony.technology/terms) · [Releases](https://github.com/colony-technology/speedrunpapi/releases)
 Questions: lmtlssss@colony.technology
+
+## Connected Softspace Stack
+
+- **softspace** (boundary-locked reversible state spaces, IETF `draft-lmtlssss-softspace-00`): `https://github.com/colony-technology/softspace`
+- **frac** (native Linux on Softspace built on Omarchy with BIOS 3-stage boot and elastic `10^15` B cavity paging): `https://github.com/colony-technology/frac`
+- **httpc** (uniform `4,096`-byte conjugate state transfer & co-rotating `HTTPC02`): `https://github.com/colony-technology/httpc`
+- **pricklypair** (keyless physical boundary authority & BIP 360 `P2MR` policy algebra): `https://github.com/colony-technology/pricklypair`
+- **particleaccelerator** (native Softspace GPU cavity engines: `34.13 TH/s @ 1.71 J/TH` Tesla T4 `SSTen-B1-4B`, `10.41 GH/s` Apple M1 `SSRes-128`): `https://github.com/colony-technology/particleaccelerator`
+- **minefield** (shared-state cooperative consensus node, Dual-Lens Hilbert junction, and `Q64.64` settlement): `https://github.com/colony-technology/minefield`
+- **aquarius** (reversible physics & Lean 4.35.0 proofs at `aquariuslab.org`): `https://github.com/aquariuslab/aquarius`

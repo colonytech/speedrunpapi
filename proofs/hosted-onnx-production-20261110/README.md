@@ -1,6 +1,6 @@
 # Production ONNX proof · 10 November 2026
 
-A synthetic ONNX model was submitted to the live `api.colony.technology` optimization service through a funded TEST entitlement. The private `colony-onnx-runner` Cloudflare container produced the candidate and proof artifacts. The independently implemented verifier replayed the delivered result and accepted its registered exact-stage contract.
+A synthetic ONNX model was submitted to the live `the retired hosted endpoint (now local)` optimization service through a funded TEST entitlement. The private `colony-onnx-runner` Cloudflare container produced the candidate and proof artifacts. The independently implemented verifier replayed the delivered result and accepted its registered exact-stage contract.
 
 - Hosted job ID: `fe734160-9a40-4669-ab33-169a94943ef8`
 - Original source digest: `sha256:589a59ecbda74775cfa4aad73e2444e3689bbb1829712aa5b3ec4da0b7aff2a5`

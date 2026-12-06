@@ -1,2 +1,2 @@
-"""Python console entry to the shared ᑕ. arithmetic analyzer."""
-__version__ = "0.7.6"
+"""Python console entry to the shared speedrunpapi local Softspace analyzer."""
+__version__ = "0.8.0"

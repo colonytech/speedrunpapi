@@ -2587,18 +2587,17 @@ function scanCircomFile(file, options = {}) {
 }
 
 // src/cli.ts
-var VERSION = "0.7.6";
+var VERSION = "0.8.0";
 function usage() {
-  console.log(`speedrunpapi ${VERSION}: output-determinism analysis for Circom circuits and R1CS
+  console.log(`speedrunpapi ${VERSION}: local universal engine for exact native programs and circuits in Softspace
 
 Usage:
   speedrunpapi scan <file...> [options]
   speedrunpapi scan --batch files.json [options]
   speedrunpapi verify <report.json> --source <circuit.r1cs>
+  speedrunpapi check <source.math> <result.json>
+  speedrunpapi verify-onnx <source.onnx> <artifacts-dir>
   speedrunpapi version
-  speedrunpapi quote|solve|run|optimize|status|result|check ...   hosted jobs; needs COLONY_API_KEY
-  speedrunpapi credits [buy [<credits>] [--print]]                credit balance, or buy a credit pack
-  speedrunpapi verify-onnx <source.onnx> <artifacts-dir>           offline ONNX plan check
 
 What scan decides, per file:
   Certified  every satisfying witness with the same inputs has the same outputs.
@@ -2608,7 +2607,7 @@ What scan decides, per file:
   Unknown    neither was established. The open signals are listed.
 
 Inputs:
-  .circom    compiled with the circom compiler (must be installed), then analysed
+  .circom    compiled locally with the circom compiler, then analysed
   .r1cs      analysed directly; a sibling .sym supplies signal names
 
 Options:
@@ -2625,11 +2624,9 @@ Options:
   --timeout <seconds>       proof search limit (default 600)
   --cex-timeout <seconds>   counterexample search budget (default 15)
   --sarif <file>            write Broken results as SARIF
-  --key <key> | --api <url> | --require-signed   request a signed certificate (uses one credit)
 
 Exit status: 0 all Certified, 2 any Broken, 3 any Unknown, 1 error.
-Compute is local. Nothing is uploaded unless a key is supplied.
-Hosted jobs: docs/hosted-jobs.md in this package.
+All execution runs locally on your machine with zero remote API calls.
 `);
 }
 var sha2562 = (data) => "sha256:" + createHash2("sha256").update(data).digest("hex");
@@ -2821,26 +2818,6 @@ function printHuman(s) {
   }
   console.log(`  time     prove ${ms(r.time_ms.prove)} \xB7 replay ${ms(r.time_ms.replay)}${r.time_ms.counterexample ? " \xB7 search " + ms(r.time_ms.counterexample) : ""}`);
 }
-async function requestCertificate(api, key, s) {
-  if (!s.report || !s.r1cs) throw new Error("Only Circom and R1CS results can be signed");
-  if (s.report.verdict === "Unknown") throw new Error("An Unknown result makes no claim and cannot be signed");
-  const body = {
-    format: "r1cs",
-    source_base64: Buffer.from(s.r1cs).toString("base64"),
-    filename: path3.basename(s.file),
-    result: s.report.verdict,
-    report: fullReport(s),
-    gadget_id: s.id,
-    public: process.env.COLONY_CERT_PUBLIC === "true"
-  };
-  const res = await fetch(`${api.replace(/\/$/, "")}/v1/cert`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
-  return res.json();
-}
 function toSarif(file, s) {
   return {
     tool: { driver: {
@@ -2857,35 +2834,1091 @@ function toSarif(file, s) {
     }] : []
   };
 }
+
+// Pure-local offline R11 mathematical result checker (zero remote API)
+const { checkMathComputation } = (() => {
+// packages/colony-contracts/src/canonical.ts
+function canonicalJson(value) {
+  const seen = /* @__PURE__ */ new Set();
+  function encode3(x) {
+    if (x === null || typeof x === "boolean") return JSON.stringify(x);
+    if (typeof x === "string") {
+      if (/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(x)) throw new Error("Unpaired Unicode surrogate");
+      return JSON.stringify(x);
+    }
+    if (typeof x === "number") {
+      if (!Number.isFinite(x)) throw new Error("Noncanonical number");
+      return JSON.stringify(x);
+    }
+    if (typeof x !== "object" || seen.has(x)) throw new Error("Expected acyclic JSON");
+    seen.add(x);
+    let result;
+    if (Array.isArray(x)) {
+      if (Object.keys(x).length !== x.length) throw new Error("Sparse array");
+      result = "[" + x.map(encode3).join(",") + "]";
+    } else {
+      if (Object.getPrototypeOf(x) !== Object.prototype && Object.getPrototypeOf(x) !== null) throw new Error("Expected plain JSON object");
+      result = "{" + Object.keys(x).sort().map((k) => encode3(k) + ":" + encode3(x[k])).join(",") + "}";
+    }
+    seen.delete(x);
+    return result;
+  }
+  return encode3(value);
+}
+async function digestBytes(bytes) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)));
+  return "sha256:" + Array.from(digest, (x) => x.toString(16).padStart(2, "0")).join("");
+}
+function digestJson(value) {
+  return digestBytes(new TextEncoder().encode(canonicalJson(value)));
+}
+// packages/colony-math/src/math-edge.ts
+var mathContract = {
+  schema: "colony.observation.v1",
+  id: "colony-exact-finite-math-operators",
+  version: 1,
+  claim: "output_equivalence",
+  equivalence: "mathematical_exact",
+  admissible_inputs: "Complete finite inputs admitted by the named and versioned bounded operator",
+  initial_state: "Only the stated operator input, no hidden state",
+  observations: ["Exact contracted carry classes, GF(2) transformation or affine cost coefficients"],
+  horizon: { kind: "combinational" },
+  behavior: {
+    termination: "Bounded finite deterministic operator",
+    exceptions: "Unsupported arguments yield Unknown",
+    overflow: "Exact integer or rational, with declared width or bounds",
+    nondeterminism: "None",
+    effects: "No side effects"
+  },
+  witness_relation: "not_claimed",
+  checker: { id: "colony-math-independent", version: "1" }
+};
+var claims = {
+  "carry.frontier.v1": "For every width-bit low prefix and every high suffix, preserve the high results of each unsigned modular addition; low result bits are not observed.",
+  "gf2.rank-factor.v1": "For all GF(2) input bitvectors, factor the exact declared binary linear map using a rank-minimal number of intermediate bits.",
+  "affine.cost-compose.v1": "For all rational initial states, preserve final affine state and chronological exact affine accumulated cost, including cross terms.",
+  "carry.gf2-projection.v1": "For every low prefix, preserve the declared GF(2) projection of the incoming carry vector; all unprojected arithmetic output bits are outside the observation contract.",
+  "cyclic.inverse-fibers.v1": "For the given width 4..16, rotation 2..6, mask, constant and target, enumerate every and only preimage of the cyclic Boolean-modular word map.",
+  "two-stage.addition-code.v1": "For each radix 2..20 and supplied operand triple, encode all four incoming-carry responses in one state of the exactly 5B-4 distinct complete response functions; include its exact class multiplicity.",
+  "affine.inverse-cells.v1": "For each invertible GF(2) map on width 2..12 and each D and S, return the complete disjoint affine-cell representation of L(a+D)+L(a)=S mod 2^w.",
+  "tap-span.fiber-count.v1": "For widths 4..16 with bounded tap span h<=4, count every a satisfying L(a+D)+L(a)=S modulo 2^w and provide an exact original-domain witness.",
+  "shared-input.masked-count.v1": "For width 2..16 and 1..16 shared-input offsets, count all unsigned x satisfying the declared input mask and every masked modular translated sum; return the least witness and bounded ordered carry-frontier accounting.",
+  "cascade.sum-carry.v1": "M05: exact complete cascaded sum/carry response, original radix 2..16 and stages 1..3; exact class count and minimum label bits.",
+  "tensor.nonnegative-rank35.v1": "M07: exact twelve-state monoid product and full 35-rectangle / 35-witness nonnegative-rank certificate.",
+  "tensor.signed20-product.v1": "M08: exact 12-state integer monoid-algebra product via twenty signed factors, checked against all 1728 coefficients.",
+  "gf2.binary-operator-word.v1": "M09: A/B 32-bit binary operator word of length <=10 and exact p(B^3+A)=uv^T rank-one polynomial identity.",
+  "cyclic.occupancy-energy.v1": "M10: complete exact 3I+T+T^-1 integer occupancy minimum at period 3..7, total 0..8; includes the 210-state five-cycle source case.",
+  "lattice.phase-selection.v1": "M11: exact rational common-lattice phase selection at one supplied phase, 1..8 bounded designs and all winner ties.",
+  "recurrence.damped-horizon.v1": "M12: stable conjugate-root second-order rational recurrences, exact minimal uniform observation horizon category 2, 3, or at least 4.",
+  "affine.cycle-defects.v1": "M13: scalar affine cyclic words, chronological linear costs, transported cut defects, and minimum retained defect rank.",
+  "taa.quadratic-cost.v1": "M14: exact scalar affine state with chronological quadratic accumulated cost, including every cross term for all rational initial states.",
+  "chain.ordered-decision.v1": "Ordered decision list x0 op0 (x1 op1 ( ... x[N-1])), each op OR or AND, 2 <= N <= 256, as a network of k-input tables, 2 <= k <= 8, of at most the declared depth 1..4, equal to the list on every input; every table, composition step and partition is replayed."
+};
+var MATH_CLAIMS = claims;
+
+// packages/colony-math/src/math-papers-independent.ts
+function test(condition, message) {
+  if (!condition) throw Error(message);
+}
+function serial(a, b, message) {
+  test(canonicalJson(a) === canonicalJson(b), message);
+}
+function valid(x, lo, hi) {
+  test(Number.isSafeInteger(x) && x >= lo && x <= hi, "Bad integer scope");
+  return x;
+}
+function shape(candidate, fields) {
+  test(candidate && typeof candidate === "object" && !Array.isArray(candidate) && Object.keys(candidate).sort().join("|") === fields, "Unexpected paper certificate field");
+}
+var Q = (a, b = 1n) => {
+  test(b !== 0n, "zero denominator");
+  if (b < 0n) {
+    a = -a;
+    b = -b;
+  }
+  let u = a < 0n ? -a : a, v = b;
+  while (v) {
+    const t = u % v;
+    u = v;
+    v = t;
+  }
+  const g = u || 1n;
+  return { a: a / g, b: b / g };
+};
+function parse3(x) {
+  test(typeof x === "string" && /^-?\d{1,16}(?:\/\d{1,16})?$/.test(x), "Rational format");
+  const [a, b] = x.split("/");
+  return Q(BigInt(a), BigInt(b || "1"));
+}
+var add = (x, y) => Q(x.a * y.b + y.a * x.b, x.b * y.b);
+var sub = (x, y) => Q(x.a * y.b - y.a * x.b, x.b * y.b);
+var mul = (x, y) => Q(x.a * y.a, x.b * y.b);
+var div = (x, y) => Q(x.a * y.b, x.b * y.a);
+var cmp = (x, y) => x.a * y.b < y.a * x.b ? -1 : x.a * y.b > y.a * x.b ? 1 : 0;
+var display = (x) => x.a + "/" + x.b;
+var zero = Q(0n);
+var one = Q(1n);
+function exactString(x, r) {
+  test(x === display(r), "Wrong rational");
+}
+function checkCascade(a, c) {
+  shape(c, "class_count|minimum_label_bits|operands|radix|responses|stages");
+  const B = valid(a.radix, 2, 16), op = a.operands;
+  test(Array.isArray(op) && op.length >= 2 && op.length <= 4, "M05 stage bound");
+  const values = op.map((x) => valid(x, 0, B - 1)), k = values.length - 1;
+  test(c.radix === B && c.stages === k, "M05 parameters");
+  serial(c.operands, values, "M05 operands");
+  const evaluate = (args) => {
+    const outputs = [];
+    for (let assignment = 0; assignment < 1 << k; assignment++) {
+      let state = args[0], ret = [];
+      for (let stage = 1; stage <= k; stage++) {
+        const n = state + args[stage] + (assignment >> stage - 1) % 2;
+        ret.push(n >= B ? 1 : 0);
+        state = n >= B ? n - B : n;
+      }
+      outputs.push([state, ...ret]);
+    }
+    return outputs;
+  };
+  serial(c.responses, evaluate(values), "M05 complete carry response");
+  const classes = /* @__PURE__ */ new Set();
+  const tuple2 = Array(k + 1).fill(0);
+  function visit2(i) {
+    if (i === tuple2.length) {
+      classes.add(JSON.stringify(evaluate(tuple2)));
+      return;
+    }
+    for (let v = 0; v < B; v++) {
+      tuple2[i] = v;
+      visit2(i + 1);
+    }
+  }
+  visit2(0);
+  test(c.class_count === classes.size, "M05 count against all original tuples");
+  const bits = classes.size <= 1 ? 0 : Math.ceil(Math.log2(classes.size));
+  test(c.minimum_label_bits === bits, "M05 minimum fixed label");
+}
+var maps = [
+  [0, 0, 0, 0],
+  [0, 0, 0, 1],
+  [0, 1, 1, 1],
+  [0, 1, 2, 2],
+  [0, 1, 2, 3],
+  [1, 1, 1, 1],
+  [1, 1, 2, 2],
+  [1, 1, 2, 3],
+  [2, 2, 2, 2],
+  [2, 2, 2, 3],
+  [2, 3, 3, 3],
+  [3, 3, 3, 3]
+];
+function multiplication() {
+  return maps.map((a) => maps.map((b) => {
+    const composition = Array.from({ length: 4 }, (_, k) => b[a[k]]);
+    const index = maps.findIndex((row) => row.every((value, i) => value === composition[i]));
+    test(index >= 0, "M07 closure");
+    return index;
+  }));
+}
+function minorDet(input2) {
+  const n = input2.length;
+  if (n === 0) return 1n;
+  const m = input2.map((x) => x.map(BigInt));
+  let s = 1n, prev = 1n;
+  for (let i = 0; i < n - 1; i++) {
+    let row = i;
+    while (row < n && m[row][i] === 0n) row++;
+    if (row === n) return 0n;
+    if (row !== i) {
+      [m[row], m[i]] = [m[i], m[row]];
+      s = -s;
+    }
+    const pivot = m[i][i];
+    for (let a = i + 1; a < n; a++) for (let b = i + 1; b < n; b++) {
+      const v = m[a][b] * pivot - m[a][i] * m[i][b];
+      test(v % prev === 0n, "Nonintegral Bareiss step");
+      m[a][b] = v / prev;
+    }
+    for (let a = i + 1; a < n; a++) m[a][i] = 0n;
+    prev = pivot;
+  }
+  return s * m[n - 1][n - 1];
+}
+function checkRank35(a, c) {
+  shape(c, "left|maps|multiplication_table|nonnegative_rank|product_index|rectangles|right|slice_ranks|witnesses");
+  const i = valid(a.left, 0, 11), j = valid(a.right, 0, 11), table = multiplication();
+  serial(c.maps, maps, "M07 source maps");
+  serial(c.multiplication_table, table, "M07 composition table");
+  test(c.left === i && c.right === j && c.product_index === table[i][j], "M07 product");
+  test(c.nonnegative_rank === 35, "M07 rank assertion");
+  const counts = Array.from({ length: 12 }, () => Array.from({ length: 12 }, () => Array(12).fill(0)));
+  const ranks = Array(12).fill(0);
+  test(Array.isArray(c.rectangles) && c.rectangles.length === 35, "M07 35 upper terms");
+  for (const r of c.rectangles) {
+    const k = valid(r.output, 0, 11);
+    ranks[k]++;
+    test(Array.isArray(r.left) && Array.isArray(r.right) && r.left.length > 0 && r.right.length > 0, "M07 rectangle");
+    test(new Set(r.left).size === r.left.length && new Set(r.right).size === r.right.length, "M07 rectangle distinct");
+    for (const x of r.left) for (const y of r.right) {
+      valid(x, 0, 11);
+      valid(y, 0, 11);
+      test(table[x][y] === k, "M07 false rectangle");
+      counts[x][y][k]++;
+    }
+  }
+  for (let x = 0; x < 12; x++) for (let y = 0; y < 12; y++) for (let k = 0; k < 12; k++)
+    test(counts[x][y][k] === Number(table[x][y] === k), "M07 all 1728 coefficients");
+  serial(c.slice_ranks, ranks, "M07 slice ranks");
+  test(Array.isArray(c.witnesses) && c.witnesses.length === 12, "M07 lower witnesses");
+  let lower = 0;
+  for (let k = 0; k < 12; k++) {
+    const w = c.witnesses[k];
+    test(Array.isArray(w) && w.length === ranks[k], "M07 witness ranks");
+    lower += w.length;
+    const rr = [], cc = [];
+    for (const pair of w) {
+      test(Array.isArray(pair) && pair.length === 2, "M07 witness pair");
+      const x = valid(pair[0], 0, 11), y = valid(pair[1], 0, 11);
+      rr.push(x);
+      cc.push(y);
+      test(table[x][y] === k, "M07 witness membership");
+    }
+    test(new Set(rr).size === w.length && new Set(cc).size === w.length, "M07 distinct witness coordinates");
+    for (let a2 = 0; a2 < w.length; a2++) for (let b = a2 + 1; b < w.length; b++)
+      test(table[rr[a2]][cc[b]] !== k || table[rr[b]][cc[a2]] !== k, "M07 fooling pair");
+    const witnessMinor = rr.map((x) => cc.map((y) => Number(table[x][y] === k)));
+    test(minorDet(witnessMinor) === 1n, "M07 exact witness determinant");
+  }
+  test(lower === 35, "M07 35 lower witnesses");
+}
+function checkSigned20(a, c) {
+  shape(c, "left|output|products|right|term_count|terms");
+  test(Array.isArray(a.left) && Array.isArray(a.right) && a.left.length === 12 && a.right.length === 12, "M08 vectors");
+  const x = a.left.map((v) => valid(v, -10, 10)), y = a.right.map((v) => valid(v, -10, 10));
+  serial(c.left, x, "M08 left"), serial(c.right, y, "M08 right");
+  test(c.term_count === 20 && Array.isArray(c.terms) && c.terms.length === 20, "M08 term count");
+  const products = [];
+  for (const term of c.terms) {
+    for (const field of ["alpha", "beta", "gamma"]) {
+      test(Array.isArray(term[field]) && term[field].length === 12, "M08 term vector");
+      for (const v of term[field]) valid(v, -2, 2);
+    }
+    products.push(term.alpha.reduce((s, v, i) => s + v * x[i], 0) * term.beta.reduce((s, v, i) => s + v * y[i], 0));
+  }
+  serial(c.products, products, "M08 exact 20 evaluated products");
+  const table = multiplication();
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) for (let k = 0; k < 12; k++) {
+    const actual = c.terms.reduce((sum2, t) => sum2 + t.alpha[i] * t.beta[j] * t.gamma[k], 0);
+    test(actual === Number(table[i][j] === k), "M08 full signed tensor identity");
+  }
+  const expected = Array(12).fill(0);
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 12; j++) expected[table[i][j]] += x[i] * y[j];
+  serial(c.output, expected, "M08 direct 144 term convolution");
+}
+function rotation(x, k) {
+  const lower = x >>> k, upper = x * Math.pow(2, 32 - k);
+  return (lower | upper) >>> 0;
+}
+function fA(x) {
+  return (rotation(x, 7) ^ rotation(x, 18) ^ x >>> 3) >>> 0;
+}
+function fB(x) {
+  return (rotation(x, 17) ^ rotation(x, 19) ^ x >>> 10) >>> 0;
+}
+function evalColumns(matrix, vector) {
+  let s = 0;
+  for (let j = 0; j < 32; j++) if (Math.floor(vector / 2 ** j) % 2) s ^= matrix[j];
+  return s >>> 0;
+}
+function productOfMatrices(first, second) {
+  return second.map((col) => evalColumns(first, col));
+}
+function checkBinaryWord(a, c) {
+  shape(c, "input|outer_u|outer_v|output|rank_one_columns|word");
+  const x = valid(a.input, 0, 4294967295), word = a.word;
+  test(typeof word === "string" && word.length <= 10 && /^[AB]*$/.test(word), "M09 word");
+  let v = x;
+  for (const w of word) v = w === "A" ? fA(v) : fB(v);
+  test(c.input === x && c.word === word && c.output === v, "M09 original word output");
+  const aM = Array.from({ length: 32 }, (_, i) => fA(2 ** i)), bM = Array.from({ length: 32 }, (_, i) => fB(2 ** i));
+  const cube = productOfMatrices(bM, productOfMatrices(bM, bM));
+  const dM = aM.map((col, i) => col ^ cube[i]), exponents = [31, 29, 27, 25, 19, 11, 9, 1];
+  const power = [];
+  power[0] = Array.from({ length: 32 }, (_, i) => 2 ** i >>> 0);
+  for (let degree = 1; degree <= 31; degree++) power[degree] = productOfMatrices(dM, power[degree - 1]);
+  const polynomial = Array.from({ length: 32 }, (_, j) => exponents.reduce((z2, degree) => z2 ^ power[degree][j], 0) >>> 0);
+  const u = 2931105211, vv = 3719867765;
+  const outer = Array.from({ length: 32 }, (_, j) => vv >>> j & 1 ? u : 0);
+  test(c.outer_u === u && c.outer_v === vv, "M09 named rank-one identity");
+  serial(polynomial, outer, "M09 polynomial equals outer product");
+  serial(c.rank_one_columns, outer, "M09 candidate rank-one matrix");
+}
+function checkCyclicOccupancy(a, c) {
+  shape(c, "minimum_energy|occupancy_states|period|total|winners");
+  const p = valid(a.period, 3, 7), total = valid(a.total, 0, 8);
+  let min = Infinity, count2 = 0;
+  const winners = [];
+  const numCompositions = (n, k) => {
+    let product2 = 1;
+    for (let j = 1; j <= k; j++) product2 = product2 * (n + j) / j;
+    return Math.round(product2);
+  };
+  const max = numCompositions(total, p - 1);
+  const occupations = Array(p).fill(0);
+  function enumerate(position, used) {
+    if (position === p - 1) {
+      occupations[p - 1] = total - used;
+      let e = 0;
+      for (let row = 0; row < p; row++) for (let col = 0; col < p; col++) {
+        const coeff = row === col ? 3 : col === (row + 1) % p || col === (row - 1 + p) % p ? 1 : 0;
+        e += occupations[row] * coeff * occupations[col];
+      }
+      count2++;
+      if (e < min) {
+        min = e;
+        winners.length = 0;
+        winners.push([...occupations]);
+      } else if (e === min) winners.push([...occupations]);
+      return;
+    }
+    for (let n = 0; n <= total - used; n++) {
+      occupations[position] = n;
+      enumerate(position + 1, used + n);
+    }
+  }
+  enumerate(0, 0);
+  test(count2 === max, "M10 composition count");
+  test(c.period === p && c.total === total && c.occupancy_states === count2 && c.minimum_energy === min, "M10 energy");
+  serial(c.winners, winners, "M10 complete minimizers");
+  if (p === 5 && total === 6) test(min === 38 && winners.length === 5, "M10 paper 210-state certificate");
+}
+function checkLattice(a, c) {
+  shape(c, "feasible|minimum_linear_cost|phase|spacing|winners");
+  test(Array.isArray(a.designs) && a.designs.length >= 1 && a.designs.length <= 8, "M11 input designs");
+  const spacing = parse3(a.spacing), theta = parse3(a.phase);
+  test(cmp(spacing, zero) > 0 && cmp(spacing, Q(2n)) <= 0 && cmp(theta, zero) >= 0 && cmp(theta, spacing) < 0, "M11 phase scope");
+  const expected = [], names = /* @__PURE__ */ new Set();
+  for (const design of a.designs) {
+    test(design && Object.keys(design).sort().join("|") === "alpha|lower|name|upper", "M11 design fields");
+    test(typeof design.name === "string" && /^[A-Za-z0-9_-]{1,16}$/.test(design.name) && !names.has(design.name), "M11 name");
+    names.add(design.name);
+    const l = parse3(design.lower), u = parse3(design.upper), alpha = parse3(design.alpha);
+    test(cmp(l, zero) >= 0 && cmp(u, l) >= 0 && cmp(u, Q(50n)) <= 0 && cmp(alpha, zero) > 0, "M11 bounds");
+    let winner = null;
+    for (let k = 0; k <= 1e4; k++) {
+      const amp = add(theta, mul(Q(BigInt(k)), spacing));
+      if (cmp(amp, u) > 0) break;
+      if (cmp(amp, l) >= 0 && cmp(amp, zero) > 0) {
+        winner = { k, amplitude: amp };
+        break;
+      }
+    }
+    if (winner) expected.push({ name: design.name, k: winner.k, amplitude: display(winner.amplitude), linear_cost: display(mul(alpha, winner.amplitude)) });
+  }
+  serial(c.feasible, expected, "M11 original grid enumeration");
+  let min = null;
+  for (const item of expected) {
+    const v = parse3(item.linear_cost);
+    if (min === null || cmp(v, min) < 0) min = v;
+  }
+  const winners = expected.filter((v) => min !== null && cmp(parse3(v.linear_cost), min) === 0).map((v) => v.name);
+  test(c.spacing === display(spacing) && c.phase === display(theta), "M11 canonical phase");
+  serial(c.winners, winners, "M11 exact winner ties");
+  test(c.minimum_linear_cost === (min === null ? null : display(min)), "M11 exact least cost");
+}
+function cross(o, a, b) {
+  return sub(mul(sub(a[0], o[0]), sub(b[1], o[1])), mul(sub(a[1], o[1]), sub(b[0], o[0])));
+}
+function inSymmetricHull(vertices, target) {
+  for (let i = 0; i < vertices.length; i++) for (let j = 0; j < vertices.length; j++) if (i !== j) {
+    const a = vertices[i], b = vertices[j];
+    let sign = 0;
+    for (const other of vertices) {
+      const s = cmp(cross(a, b, other), zero);
+      if (s !== 0) {
+        if (sign && sign !== s) {
+          sign = 2;
+          break;
+        }
+        sign = s;
+      }
+    }
+    if (sign !== 2 && sign !== 0 && cmp(cross(a, b, target), zero) * sign < 0) return false;
+  }
+  return true;
+}
+function checkDamped(a, c) {
+  shape(c, "horizon_class|q|s");
+  const q2 = parse3(a.q), s = parse3(a.s);
+  test(cmp(q2, zero) >= 0 && cmp(q2, Q(2n)) <= 0 && cmp(s, zero) > 0 && cmp(s, one) < 0 && cmp(mul(q2, q2), mul(Q(4n), s)) < 0, "M12 stable complex roots");
+  const rows = [[one, zero], [zero, one]];
+  for (let k = 2; k <= 3; k++) rows.push([sub(mul(q2, rows[k - 1][0]), mul(s, rows[k - 2][0])), sub(mul(q2, rows[k - 1][1]), mul(s, rows[k - 2][1]))]);
+  const polygon = (n) => rows.slice(0, n).flatMap((row) => [row, [sub(zero, row[0]), sub(zero, row[1])]]);
+  const N2 = inSymmetricHull(polygon(2), rows[2]);
+  const N3 = !N2 && inSymmetricHull(polygon(3), rows[3]);
+  test(c.q === display(q2) && c.s === display(s), "M12 coefficients");
+  test(c.horizon_class === (N2 ? "2" : N3 ? "3" : "at_least_4"), "M12 independent hexagonal observation classification");
+}
+function simulate(word, x) {
+  let state = x, cost = zero;
+  for (const s of word) {
+    cost = add(cost, add(mul(s.c, state), s.d));
+    state = add(mul(s.a, state), s.b);
+  }
+  return { state, cost };
+}
+function checkAffineCycles(a, c) {
+  shape(c, "cut_defects|displacement|full_cost|full_map|initial|retained_defect_rank");
+  test(Array.isArray(a.steps) && a.steps.length >= 2 && a.steps.length <= 12, "M13 bounded steps");
+  const word = a.steps.map((s) => {
+    test(s && Object.keys(s).sort().join("|") === "a|b|c|d", "M13 step fields");
+    return { a: parse3(s.a), b: parse3(s.b), c: parse3(s.c), d: parse3(s.d) };
+  });
+  const x = parse3(a.initial), zeroRun = simulate(word, zero), oneRun = simulate(word, one);
+  const M = sub(oneRun.state, zeroRun.state), b = zeroRun.state;
+  const r = sub(oneRun.cost, zeroRun.cost), d = zeroRun.cost;
+  const F = simulate(word, x).state, defect = sub(F, x);
+  exactString(c.initial, x);
+  serial(c.full_map, { a: display(M), b: display(b) }, "M13 full affine map");
+  serial(c.full_cost, { c: display(r), d: display(d) }, "M13 exact chronological cost");
+  exactString(c.displacement, defect);
+  const defects = [];
+  let summaryRank = 0;
+  for (let cut = 1; cut < word.length; cut++) {
+    const prefix = word.slice(0, cut), suffix = word.slice(cut);
+    const preState = simulate(prefix, x).state;
+    const original = simulate(word, x).cost;
+    const rotated = simulate([...suffix, ...prefix], preState).cost;
+    defects.push(display(sub(rotated, original)));
+    const before = simulate(prefix, zero).cost, after = simulate(prefix, one).cost;
+    if (cmp(mul(sub(after, before), sub(M, one)), zero) !== 0) summaryRank = 1;
+  }
+  serial(c.cut_defects, defects, "M13 independently transported cut totals");
+  test(c.retained_defect_rank === summaryRank, "M13 minimal scalar retained defect dimension");
+}
+function runQuadratic(steps, initial) {
+  let x = initial, cost = zero;
+  for (const s of steps) {
+    cost = add(cost, add(add(mul(s.q, mul(x, x)), mul(s.r, x)), s.d));
+    x = add(mul(s.f, x), s.c);
+  }
+  return { x, cost };
+}
+function checkTaaCost(a, c) {
+  shape(c, "composed|final_state|initial|stage_count|total_cost");
+  test(Array.isArray(a.steps) && a.steps.length >= 1 && a.steps.length <= 32, "M14 steps");
+  const stages = a.steps.map((s) => {
+    test(s && Object.keys(s).sort().join("|") === "c|d|f|q|r", "M14 fields");
+    return { f: parse3(s.f), c: parse3(s.c), q: parse3(s.q), r: parse3(s.r), d: parse3(s.d) };
+  });
+  const initial = parse3(a.initial), z2 = runQuadratic(stages, zero), pos = runQuadratic(stages, one), neg = runQuadratic(stages, Q(-1n));
+  const f = sub(pos.x, z2.x), shift = z2.x;
+  const quadratic = div(sub(add(pos.cost, neg.cost), mul(Q(2n), z2.cost)), Q(2n));
+  const linear2 = div(sub(pos.cost, neg.cost), Q(2n));
+  const coefficients = { f: display(f), c: display(shift), q: display(quadratic), r: display(linear2), d: display(z2.cost) };
+  serial(c.composed, coefficients, "M14 independent interpolation for all original states");
+  const actual = runQuadratic(stages, initial);
+  exactString(c.initial, initial);
+  test(c.stage_count === stages.length, "M14 stage count");
+  exactString(c.final_state, actual.x);
+  exactString(c.total_cost, actual.cost);
+}
+
+function chainList(a) {
+  test(a && typeof a === "object" && !Array.isArray(a), "Chain args");
+  const fields = Object.keys(a).sort().join("|");
+  test(fields === "alternating|depth|k" || fields === "depth|k|kinds", "Chain fields");
+  const k = valid(a.k, 2, 8), depth = valid(a.depth, 1, 4), kinds = [];
+  if (fields === "alternating|depth|k") {
+    const n = valid(a.alternating, 2, 256);
+    for (let i = 0; i < n; i++) kinds.push(i % 2);
+  } else {
+    test(Array.isArray(a.kinds) && a.kinds.length >= 1 && a.kinds.length <= 256, "Chain run lengths");
+    a.kinds.forEach((r, j) => {
+      test(kinds.length + valid(r, 1, 256) <= 256, "Chain list length");
+      for (let i = 0; i < r; i++) kinds.push(j % 2);
+    });
+  }
+  test(kinds.length >= 2 && kinds.length <= 256, "Chain list length");
+  return { k, depth, n: kinds.length, ops: kinds.slice(0, -1).map((x) => x ? "&" : "|").join("") };
+}
+function chainValue(ops, vals) {
+  let acc = vals[vals.length - 1];
+  for (let i = vals.length - 2; i >= 0; i--) acc = ops[i] === "|" ? vals[i] | acc : vals[i] & acc;
+  return acc;
+}
+function checkChainOrdered(a, c, exhaustive = true) {
+  const L = chainList(a), k = L.k, N = L.n;
+  shape(c, "depth|k|n|ops|output|table_count|tables");
+  test(c.n === N && c.k === k && c.ops === L.ops, "Chain list");
+  test(Array.isArray(c.tables) && c.tables.length >= 1 && c.tables.length <= 4096 && c.table_count === c.tables.length, "Chain tables");
+  const rows = 1 << k, wire = /* @__PURE__ */ new Map(), level = /* @__PURE__ */ new Map(), used = /* @__PURE__ */ new Set();
+  const isList = (s) => s && typeof s === "object" && !Array.isArray(s) && Object.keys(s).sort().join("|") === "ops|positions" && Array.isArray(s.positions) && s.positions.length >= 1 && s.positions.length <= N && s.positions.every((p) => Number.isSafeInteger(p) && p >= 0 && p < N) && typeof s.ops === "string" && /^[|&]*$/.test(s.ops) && s.ops.length === s.positions.length - 1;
+  const same = (x, y) => x.ops === y.ops && x.positions.length === y.positions.length && x.positions.every((p, i) => p === y.positions[i]);
+  const claimOf = (ref) => {
+    test(typeof ref === "string", "Chain wire");
+    if (/^x(0|[1-9]\d{0,2})$/.test(ref)) {
+      const p = Number(ref.slice(1));
+      test(p < N, "Chain primary input");
+      return { positions: [p], ops: "" };
+    }
+    test(wire.has(ref), "Chain wire order");
+    used.add(ref);
+    return wire.get(ref);
+  };
+  const sim = [];
+  c.tables.forEach((t, id) => {
+    const node = t && typeof t === "object" && "segments" in t;
+    shape(t, node ? "bottom|computes|holds|inputs|ops|segments|truth" : "computes|inputs|ops|truth");
+    test(Array.isArray(t.inputs) && t.inputs.length >= 1 && t.inputs.length <= k && typeof t.ops === "string" && /^[|&]*$/.test(t.ops) && t.ops.length === t.inputs.length - 1, "Chain table");
+    test(typeof t.truth === "string" && t.truth.length === rows / 4 && /^[0-9a-f]+$/.test(t.truth), "Chain truth table width");
+    test(isList(t.computes), "Chain claimed sub-list");
+    const m = t.inputs.length, claimed = t.inputs.map(claimOf), T = BigInt("0x" + t.truth), lut = new Uint8Array(rows);
+    // (a) every table is the decision list over its own inputs on all 2^k rows; an unconnected pin is never read
+    for (let row = 0; row < rows; row++) {
+      const vals = [];
+      for (let i = 0; i < m; i++) vals.push(row >> i & 1);
+      lut[row] = Number(T >> BigInt(row) & 1n);
+      test(lut[row] === chainValue(t.ops, vals), "Chain truth table");
+    }
+    if (!node) {
+      test(t.inputs.every((r) => r[0] === "x") && same(t.computes, { positions: claimed.map((s) => s.positions[0]), ops: t.ops }), "Chain table and its sub-list");
+    } else {
+      const P = t.computes.positions, o = t.computes.ops, n = P.length, atoms = [];
+      test(n >= 2 && Number.isSafeInteger(t.bottom) && t.bottom >= 0 && t.bottom < n && Array.isArray(t.segments) && t.segments.length <= n, "Chain cut");
+      // (c) the segments and then the bottom partition the list in order
+      let at = 0;
+      for (const s of t.segments) {
+        test(Array.isArray(s) && s.length === 2 && s[0] === at && Number.isSafeInteger(s[1]) && s[1] > at && s[1] <= t.bottom, "Chain partition");
+        const lo = s[0], hi = s[1], kind = o[hi - 1], unit = kind === "|" ? "&" : "|";
+        // (b) F_S(R) = F_S(0) | (P_S & R) when S ends in OR, F_S(R) = F_S(1) & (E_S | R) when S ends in AND.
+        // F_S(0), resp. F_S(1), is the list S itself: the item, of the kind of its last connective.
+        // P_S, resp. E_S, is read as one unit per variable of the other kind in S.
+        atoms.push({ positions: P.slice(lo, hi), ops: o.slice(lo, hi - 1), kind });
+        for (let i = lo; i < hi; i++) if (o[i] === unit) atoms.push({ positions: [P[i]], ops: "", kind: unit });
+        at = hi;
+      }
+      test(at === t.bottom, "Chain partition");
+      atoms.push({ positions: P.slice(t.bottom), ops: o.slice(t.bottom), kind: null });
+      // The list is the decision list of its atoms. Atoms of one kind in a row form a run; a run is the AND, or the OR, of its atoms.
+      const run = [];
+      let r = -1;
+      atoms.forEach((x, i) => {
+        if (x.kind === null) run.push(r + 1);
+        else {
+          if (i === 0 || x.kind !== atoms[i - 1].kind) r++;
+          run.push(r);
+        }
+      });
+      test(Array.isArray(t.holds) && t.holds.length === m, "Chain holds");
+      const taken = /* @__PURE__ */ new Set();
+      let prev = 0;
+      t.holds.forEach((h, j) => {
+        test(Array.isArray(h) && h.length >= 1, "Chain atom");
+        for (const x of h) {
+          test(Number.isSafeInteger(x) && x >= 0 && x < atoms.length && !taken.has(x), "Chain atom");
+          taken.add(x);
+        }
+        test(h.slice(0, -1).every((x) => atoms[x].positions.length === 1), "Chain only single variables precede the last atom of a wire");
+        let ops;
+        if (j === m - 1) {
+          // The last wire holds units in run order and then the bottom: K-units o (notK-units o bottom).
+          test(h[h.length - 1] === atoms.length - 1 && h.every((x, i) => i === 0 || run[x] >= run[h[i - 1]]) && run[h[0]] >= prev, "Chain last wire");
+          ops = h.slice(0, -1).map((x) => atoms[x].kind).join("") + atoms[atoms.length - 1].ops;
+        } else {
+          // Any other wire holds atoms of one run, of the kind the table gives that wire, in run order.
+          const kind = t.ops[j];
+          test(h.every((x) => atoms[x].kind === kind && run[x] === run[h[0]]) && run[h[0]] >= prev, "Chain wire of one run");
+          prev = run[h[0]];
+          ops = kind.repeat(h.length - 1) + atoms[h[h.length - 1]].ops;
+        }
+        test(same(claimed[j], { positions: h.flatMap((x) => atoms[x].positions), ops }), "Chain wire sub-list");
+      });
+      test(taken.size === atoms.length, "Chain every atom on one wire");
+    }
+    wire.set("t" + id, t.computes);
+    level.set("t" + id, 1 + Math.max(...t.inputs.map((x) => x[0] === "x" ? 0 : level.get(x))));
+    sim.push({ inputs: t.inputs.map((x) => x[0] === "x" ? -1 - Number(x.slice(1)) : Number(x.slice(1))), lut });
+  });
+  const out = "t" + (c.tables.length - 1);
+  test(c.output === out && !used.has(out) && used.size === c.tables.length - 1, "Chain output and undeclared logic");
+  test(same(wire.get(out), { positions: Array.from({ length: N }, (_, i) => i), ops: L.ops }), "Chain output computes the list");
+  test(c.depth === level.get(out) && c.depth <= L.depth, "Chain depth");
+  if (exhaustive && N <= 20) {
+    const v = new Uint8Array(sim.length), x = new Uint8Array(N);
+    for (let w = 0; w < 2 ** N; w++) {
+      for (let i = 0; i < N; i++) x[i] = Math.floor(w / 2 ** i) % 2;
+      sim.forEach((s, i) => {
+        let row = 0;
+        s.inputs.forEach((q, j) => {
+          if (q < 0 ? x[-1 - q] : v[q]) row |= 1 << j;
+        });
+        v[i] = s.lut[row];
+      });
+      test(v[sim.length - 1] === chainValue(L.ops, x), "Chain exhaustive simulation");
+    }
+  }
+}
+
+// packages/colony-math/src/math-independent.ts
+function integer2(x, lo, hi) {
+  if (typeof x !== "number" || !Number.isSafeInteger(x) || x < lo || x > hi) throw Error("Invalid bound");
+  return x;
+}
+var keys = (o) => o && typeof o === "object" && !Array.isArray(o) ? Object.keys(o).sort().join("|") : "";
+function assert2(cond, msg) {
+  if (!cond) throw Error(msg);
+}
+function bit(v, n) {
+  return Number(v >> BigInt(n) & 1n);
+}
+function rank(rows) {
+  const basis = /* @__PURE__ */ new Map();
+  let count2 = 0;
+  for (const original of rows) {
+    let x = original;
+    while (x !== 0n) {
+      const lead = x.toString(2).length - 1, p = basis.get(lead);
+      if (p === void 0) {
+        basis.set(lead, x);
+        count2++;
+        break;
+      }
+      x ^= p;
+    }
+  }
+  return count2;
+}
+function checkCarry(args, p) {
+  assert2(keys(args) === "cut|offsets|width", "Carry argument set");
+  const width = integer2(args.width, 2, 16), cut = integer2(args.cut, 1, Math.min(width - 1, 12));
+  assert2(Array.isArray(args.offsets) && args.offsets.length > 0 && args.offsets.length <= 32, "Offsets bounded");
+  const offsets = args.offsets.map((x) => integer2(x, 0, 2 ** width - 1));
+  assert2(keys(p) === "cut|offsets|original_prefix_count|retained_state_count|states|width", "Candidate fields");
+  assert2(p.cut === cut && p.width === width && canonicalJson(p.offsets) === canonicalJson(offsets), "Width and offsets");
+  const low = 2 ** cut;
+  const states = /* @__PURE__ */ new Map();
+  for (let prefix = 0; prefix < low; prefix++) {
+    const incoming = offsets.map((o) => (prefix + o % low - (prefix + o % low) % low) / low);
+    const string4 = incoming.join(",");
+    let x = states.get(string4);
+    if (!x) {
+      x = { incoming, prefix_count: 0, representative_low: prefix };
+      states.set(string4, x);
+    }
+    x.prefix_count++;
+    for (let i = 0; i < offsets.length; i++) {
+      const o = offsets[i];
+      for (const h of [0, 1, 2 ** (width - cut) - 1]) {
+        const full = (h * low + prefix + o) % 2 ** width / low | 0;
+        const actual = Math.floor(full);
+        const expected2 = (h + Math.floor(o / low) + incoming[i]) % 2 ** (width - cut);
+        assert2(actual === expected2, "Carry observation identity");
+      }
+    }
+  }
+  const expected = [...states.values()].sort((a, b) => {
+    for (let i = 0; i < a.incoming.length; i++) if (a.incoming[i] !== b.incoming[i]) return a.incoming[i] - b.incoming[i];
+    return 0;
+  });
+  assert2(p.original_prefix_count === low && p.retained_state_count === expected.length, "Incorrect state counts");
+  assert2(canonicalJson(p.states) === canonicalJson(expected), "Complete quotient mismatch");
+}
+function checkGF2(args, p) {
+  assert2(keys(args) === "n_inputs|rows", "GF2 arg set");
+  const n = integer2(args.n_inputs, 1, 32);
+  assert2(Array.isArray(args.rows) && args.rows.length > 0 && args.rows.length <= 32, "GF2 rows");
+  const rows = args.rows.map((x) => BigInt(integer2(x, 0, 2 ** n - 1)));
+  assert2(keys(p) === "basis_columns|intermediate_masks|n_inputs|rank|rows", "GF2 claim fields");
+  assert2(p.n_inputs === n && canonicalJson(p.rows) === canonicalJson(args.rows), "Original matrix");
+  assert2(Number.isSafeInteger(p.rank) && p.rank >= 0 && p.rank <= Math.min(rows.length, n), "Rank");
+  assert2(Array.isArray(p.basis_columns) && Array.isArray(p.intermediate_masks) && p.basis_columns.length === p.rank && p.intermediate_masks.length === p.rank, "Basis dimension");
+  const basis = p.basis_columns.map((x) => BigInt(integer2(x, 0, 2 ** rows.length - 1)));
+  const masks = p.intermediate_masks.map((x) => BigInt(integer2(x, 0, 2 ** n - 1)));
+  assert2(rank(rows) === p.rank, "Claimed rank is not minimum");
+  for (let j = 0; j < n; j++) {
+    let recomputed = 0n, original = 0n;
+    for (let r = 0; r < rows.length; r++) if (bit(rows[r], j)) original |= 1n << BigInt(r);
+    for (let r = 0; r < p.rank; r++) if (bit(masks[r], j)) recomputed ^= basis[r];
+    assert2(recomputed === original, "GF2 factor changes linear function");
+  }
+  assert2(rank(basis) === p.rank, "Independent basis is not minimal");
+}
+function gcd2(a, b) {
+  a = a < 0n ? -a : a;
+  b = b < 0n ? -b : b;
+  while (b) {
+    [a, b] = [b, a % b];
+  }
+  return a || 1n;
+}
+function rat(n, d = 1n) {
+  if (!d) throw Error("Div zero");
+  if (d < 0n) {
+    n = -n;
+    d = -d;
+  }
+  const g = gcd2(n, d);
+  return { n: n / g, d: d / g };
+}
+function parse4(x) {
+  assert2(typeof x === "string" && /^-?\d{1,18}(?:\/\d{1,18})?$/.test(x), "Rational syntax");
+  const [p, q2] = x.split("/");
+  return rat(BigInt(p), BigInt(q2 || "1"));
+}
+function sum(a, b) {
+  return rat(a.n * b.d + b.n * a.d, a.d * b.d);
+}
+function product(a, b) {
+  return rat(a.n * b.n, a.d * b.d);
+}
+function show(a) {
+  return a.n.toString() + "/" + a.d.toString();
+}
+function checkAffine(args, p) {
+  assert2(keys(args) === "steps" && Array.isArray(args.steps) && args.steps.length > 0 && args.steps.length <= 128, "Steps");
+  assert2(keys(p) === "final_state|stage_count|stage_cross_terms|total_cost", "Affine candidate shape");
+  assert2(p.stage_count === args.steps.length && Array.isArray(p.stage_cross_terms) && p.stage_cross_terms.length === p.stage_count, "Stage count");
+  let state = { m: rat(1n), b: rat(0n) }, cost = { m: rat(0n), b: rat(0n) };
+  for (let i = 0; i < args.steps.length; i++) {
+    const stage = args.steps[i];
+    assert2(keys(stage) === "a|b|c|d", "Exact affine stage");
+    const A = parse4(stage.a), B = parse4(stage.b), C = parse4(stage.c), D = parse4(stage.d);
+    assert2(p.stage_cross_terms[i] === show(product(C, state.b)), "Missing chronological cross-term");
+    const next = { m: product(A, state.m), b: sum(product(A, state.b), B) };
+    cost = { m: sum(cost.m, product(C, state.m)), b: sum(sum(cost.b, product(C, state.b)), D) };
+    state = next;
+  }
+  assert2(keys(p.final_state) === "a|b" && keys(p.total_cost) === "c|d", "Affine output shape");
+  assert2(p.final_state.a === show(state.m) && p.final_state.b === show(state.b), "Final state mismatch");
+  assert2(p.total_cost.c === show(cost.m) && p.total_cost.d === show(cost.b), "Accumulated cost mismatch");
+}
+function checkComposed(args, p) {
+  assert2(keys(args) === "carry|project_rows" && keys(p) === "frontier|original_prefix_count|projected_classes|projected_state_count|projection", "Composition shape");
+  checkCarry(args.carry, p.frontier);
+  const m = args.carry.offsets.length;
+  checkGF2({ n_inputs: m, rows: args.project_rows }, p.projection);
+  assert2(p.original_prefix_count === 2 ** args.carry.cut, "Original prefix space mismatch");
+  const groups = /* @__PURE__ */ new Map();
+  const cut = args.carry.cut, low = 2 ** cut;
+  for (let prefix = 0; prefix < low; prefix++) {
+    const carries = args.carry.offsets.map((offset) => Math.floor((prefix + offset % low) / low));
+    const bits = args.project_rows.map((row) => carries.reduce((x, b, i) => x ^ (b && (BigInt(row) >> BigInt(i) & 1n) === 1n ? 1 : 0), 0));
+    const key = bits.join(",");
+    const previous = groups.get(key);
+    if (previous) previous.prefix_count++;
+    else groups.set(key, { bits, prefix_count: 1 });
+  }
+  const expected = [...groups.values()].sort((a, b) => {
+    for (let i = 0; i < a.bits.length; i++) if (a.bits[i] !== b.bits[i]) return a.bits[i] - b.bits[i];
+    return 0;
+  });
+  assert2(p.projected_state_count === expected.length, "Projected state count mismatch");
+  assert2(canonicalJson(p.projected_classes) === canonicalJson(expected), "Projection differs from exhaustive original inputs");
+}
+function checkCyclicInverse(args, p) {
+  assert2(keys(args) === "constant|mask|rotation|target|width", "Cyclic inverse argument shape");
+  const width = integer2(args.width, 4, 16), rotation2 = integer2(args.rotation, 2, Math.min(width - 1, 6));
+  const modulus = 2 ** width, mask = integer2(args.mask, 0, modulus - 1);
+  const constant2 = integer2(args.constant, 0, modulus - 1), target = integer2(args.target, 0, modulus - 1);
+  assert2(keys(p) === "constant|local_updates|mask|preimages|rotation|seed_count|target|width", "Cyclic fiber candidate shape");
+  assert2(p.width === width && p.rotation === rotation2 && p.mask === mask && p.constant === constant2 && p.target === target, "Cyclic parameters changed");
+  assert2(p.seed_count === 2 ** rotation2 && p.local_updates === width * 2 ** rotation2, "Cyclic transducer work count");
+  assert2(Array.isArray(p.preimages) && p.preimages.length <= 2 ** rotation2, "Cyclic fiber bound");
+  const direct = (x) => {
+    const a = (x >>> 1 | x << width - 1) & modulus - 1;
+    const b = (x >>> rotation2 | x << width - rotation2) & modulus - 1;
+    return ((a ^ b) + (x & mask) + constant2) % modulus;
+  };
+  const expected = [];
+  for (let x = 0; x < modulus; x++) if (direct(x) === target) expected.push(x);
+  assert2(canonicalJson(p.preimages) === canonicalJson(expected), "Cyclic full fiber differs from independent exhaustive original map");
+}
+function checkTwoStageCode(args, p) {
+  assert2(keys(args) === "C|H|S|radix", "Two-stage argument shape");
+  const B = integer2(args.radix, 2, 20), C = integer2(args.C, 0, B - 1), S = integer2(args.S, 0, B - 1), H2 = integer2(args.H, 0, B - 1);
+  assert2(keys(p) === "carrier_residue|class_count|class_size|label|operands|radix|responses", "Two-stage candidate shape");
+  assert2(p.radix === B && canonicalJson(p.operands) === canonicalJson([C, S, H2]), "Two-stage operands changed");
+  const truth = (c, s, h) => {
+    const response = [];
+    for (let a = 0; a <= 1; a++) for (let b = 0; b <= 1; b++) {
+      const first = c + s + a;
+      const second = first % B + h + b;
+      response.push([second % B, Math.floor(first / B), Math.floor(second / B)]);
+    }
+    return response;
+  };
+  const partitions = /* @__PURE__ */ new Map();
+  for (let c = 0; c < B; c++) for (let s = 0; s < B; s++) for (let h = 0; h < B; h++) {
+    const responses = truth(c, s, h), key = canonicalJson(responses);
+    const existing = partitions.get(key);
+    if (existing) existing.count++;
+    else partitions.set(key, { responses, count: 1 });
+  }
+  const order = (table) => [table[0][0], ...table.map((row) => 2 * row[1] + row[2])];
+  const classes = [...partitions.values()].sort((a, b) => {
+    const x = order(a.responses), y = order(b.responses);
+    for (let i = 0; i < x.length; i++) if (x[i] !== y[i]) return x[i] - y[i];
+    return 0;
+  });
+  assert2(classes.length === 5 * B - 4, "Two-stage class census differs from theorem");
+  const actual = truth(C, S, H2), fingerprint = canonicalJson(actual);
+  const index = classes.findIndex((group) => canonicalJson(group.responses) === fingerprint);
+  assert2(index >= 0, "Two-stage operands absent from census");
+  assert2(p.class_count === classes.length && p.label === index && p.class_size === classes[index].count, "Two-stage class identity/multiplicity mismatch");
+  assert2(p.carrier_residue === actual[0][0] && canonicalJson(p.responses) === fingerprint, "Two-stage response table differs from original arithmetic");
+}
+function checkAffineInverseCells(args, p) {
+  assert2(keys(args) === "D|S|rows|side", "Affine inverse argument fields");
+  assert2(Array.isArray(args.rows), "Affine inverse rows");
+  const w = integer2(args.rows.length, 2, 12), mod3 = 2 ** w, mask = mod3 - 1;
+  const rows = args.rows.map((x) => integer2(x, 0, mask));
+  const D = integer2(args.D, 0, mask), S = integer2(args.S, 0, mask);
+  assert2(["auto", "input", "output"].includes(args.side), "Invalid signature side");
+  assert2(
+    keys(p) === "D|S|cells|count|input_signatures|output_signatures|rows|side|signatures_examined|width",
+    "Affine cell output fields"
+  );
+  assert2(
+    p.width === w && p.D === D && p.S === S && canonicalJson(p.rows) === canonicalJson(rows),
+    "Affine cell source parameters changed"
+  );
+  const parity = (input2) => {
+    let acc = 0, v = input2;
+    while (v) {
+      acc ^= 1;
+      v &= v - 1;
+    }
+    return acc;
+  };
+  const linear2 = (x) => rows.reduce((v, r, i) => v | parity(x & r) << i, 0);
+  const images = /* @__PURE__ */ new Set();
+  for (let x = 0; x < mod3; x++) images.add(linear2(x));
+  assert2(images.size === mod3, "Affine inverse must use a bijective linear map");
+  const inputSignatures = /* @__PURE__ */ new Set(), outputSignatures = /* @__PURE__ */ new Set();
+  const expected = /* @__PURE__ */ new Set();
+  for (let x = 0; x < mod3; x++) {
+    inputSignatures.add(x ^ (x + D) % mod3);
+    const y = linear2(x), z2 = linear2((x + D) % mod3);
+    if ((y + z2) % mod3 === S) expected.add(x);
+  }
+  for (let y = 0; y < mod3; y++) outputSignatures.add(y ^ (S - y + mod3) % mod3);
+  const side = args.side === "auto" ? inputSignatures.size <= outputSignatures.size ? "input" : "output" : args.side;
+  assert2(p.side === side && p.input_signatures === inputSignatures.size && p.output_signatures === outputSignatures.size, "Signature selection or cardinality mismatch");
+  assert2(
+    p.signatures_examined === (side === "input" ? inputSignatures.size : outputSignatures.size),
+    "Incorrect signature-work count"
+  );
+  assert2(Array.isArray(p.cells) && p.cells.length <= p.signatures_examined, "Affine cell list exceeds signatures");
+  const constructed = /* @__PURE__ */ new Set();
+  let sum2 = 0;
+  for (const cell of p.cells) {
+    assert2(keys(cell) === "base|basis|count|delta|signature", "Affine cell fields");
+    const base = integer2(cell.base, 0, mask), delta = integer2(cell.delta, 0, mask), sig = integer2(cell.signature, 0, mask);
+    assert2(Array.isArray(cell.basis) && cell.basis.length <= w, "Affine cell basis");
+    const basis = cell.basis.map((x) => integer2(x, 1, mask));
+    assert2(cell.count === 2 ** basis.length, "Affine cell multiplicity");
+    const points = [base];
+    for (const vector of basis) {
+      const expanded = points.map((x) => x ^ vector);
+      for (const x of expanded) assert2(!points.includes(x), "Dependent affine cell basis");
+      points.push(...expanded);
+    }
+    assert2(points.length === cell.count, "Affine cell dimension mismatch");
+    for (const x of points) {
+      const next = (x + D) % mod3, y = linear2(x), z2 = linear2(next);
+      assert2((y + z2) % mod3 === S, "Affine cell contains an invalid witness");
+      assert2((x ^ next) === delta && (y ^ z2) === sig, "Affine cell signature differs from exact arithmetic");
+      assert2(!constructed.has(x), "Affine cells overlap");
+      constructed.add(x);
+    }
+    sum2 += points.length;
+  }
+  assert2(p.count === sum2 && sum2 === expected.size, "Exact inverse count incorrect");
+  assert2(constructed.size === expected.size, "Affine inverse lost or added members");
+  for (const point of expected) assert2(constructed.has(point), "Affine inverse missing original witness");
+}
+function checkTapSpanCount(args, p) {
+  assert2(keys(args) === "D|S|r1|r2|shift|width", "Tap-span argument shape");
+  const w = integer2(args.width, 4, 16), r1 = integer2(args.r1, 2, w - 2), r2 = integer2(args.r2, r1 + 1, w - 1), shift = integer2(args.shift, 1, r1 - 1);
+  const h = r2 - shift;
+  assert2(h <= 4, "Unsupported tap-span h");
+  const mask = 2 ** w - 1, D = integer2(args.D, 0, mask), S = integer2(args.S, 0, mask);
+  const fields = [
+    "width",
+    "taps",
+    "D",
+    "S",
+    "count",
+    "witness",
+    "states",
+    "transitions",
+    "merges",
+    "peak_per_seed",
+    "layer_states",
+    "state_bound"
+  ];
+  assert2(canonicalJson(Object.keys(p).sort()) === canonicalJson(fields.sort()), "Unexpected tap-count output field");
+  assert2(p.width === w && canonicalJson(p.taps) === canonicalJson([r1, r2, shift]) && p.D === String(D) && p.S === String(S), "Tap-count source parameters changed");
+  const rotate = (a, r) => (a >>> r | a << w - r) & mask;
+  const linear2 = (a) => rotate(a, r1) ^ rotate(a, r2) ^ a >>> shift;
+  let expected = 0;
+  const actualWitnesses = /* @__PURE__ */ new Set();
+  for (let a = 0; a <= mask; a++) {
+    if ((linear2(a + D & mask) + linear2(a) & mask) === S) {
+      expected++;
+      actualWitnesses.add(a);
+    }
+  }
+  assert2(p.count === String(expected), "Tap-count differs from full original-domain fiber");
+  if (expected === 0) assert2(p.witness === null, "Spurious witness");
+  else {
+    assert2(typeof p.witness === "string" && /^(0|[1-9]\d*)$/.test(p.witness), "Invalid witness syntax");
+    const witness = Number(p.witness);
+    assert2(actualWitnesses.has(witness), "Tap-count witness does not satisfy equation");
+  }
+  const bound = w * 2 ** (2 * h + 2);
+  assert2(p.state_bound === String(bound), "Retained-state theorem bound changed");
+  for (const name of ["states", "transitions", "merges", "peak_per_seed"])
+    assert2(Number.isSafeInteger(p[name]) && p[name] >= 0, "Invalid frontier accounting");
+  assert2(p.states <= bound, "Frontier exceeds declared bound");
+  assert2(
+    Array.isArray(p.layer_states) && p.layer_states.length === w && p.layer_states.every((x) => Number.isSafeInteger(x) && x >= 0),
+    "Invalid retained-state layer counts"
+  );
+  assert2(p.layer_states.reduce((a, b) => a + b, 0) === p.states, "State accounting differs from layer sum");
+}
+function checkSharedInputMaskedCount(args, p) {
+  assert2(
+    keys(args) === "input_mask|input_target|masks|offsets|targets|width",
+    "Shared-input argument shape"
+  );
+  const w = integer2(args.width, 2, 16), limit = 2 ** w;
+  assert2(
+    Array.isArray(args.offsets) && args.offsets.length >= 1 && args.offsets.length <= 16,
+    "Shared-input offset count"
+  );
+  assert2(
+    Array.isArray(args.masks) && Array.isArray(args.targets) && args.masks.length === args.offsets.length && args.targets.length === args.offsets.length,
+    "Shared-input array lengths"
+  );
+  const offsets = args.offsets.map((v) => integer2(v, 0, limit - 1));
+  const masks = args.masks.map((v) => integer2(v, 0, limit - 1));
+  const targets = args.targets.map((v) => integer2(v, 0, limit - 1));
+  const inputMask = integer2(args.input_mask, 0, limit - 1), inputTarget = integer2(args.input_target, 0, limit - 1);
+  assert2(
+    (inputTarget & ~inputMask) === 0 && targets.every((t, j) => (t & ~masks[j]) === 0),
+    "Shared-input mask/target relation"
+  );
+  assert2(
+    keys(p) === "accepted_live_edges|count|final_state_counts|input_mask|input_target|masks|maximum_carry_states|offsets|source_states|targets|transition_attempts|width|witness",
+    "Shared-input candidate shape"
+  );
+  assert2(p.width === w && p.input_mask === inputMask && p.input_target === inputTarget && canonicalJson(p.offsets) === canonicalJson(offsets) && canonicalJson(p.masks) === canonicalJson(masks) && canonicalJson(p.targets) === canonicalJson(targets), "Shared-input parameters changed");
+  let count2 = 0, witness = null;
+  const finalStates = /* @__PURE__ */ new Map();
+  for (let x = 0; x < limit; x++) {
+    const carryVector = offsets.map((a) => Math.floor((x + a) / limit));
+    const key = carryVector.join(",");
+    if (!finalStates.has(key)) finalStates.set(key, 0);
+    if ((x & inputMask) !== inputTarget) continue;
+    if (!offsets.every((a, j) => (x + a & limit - 1 & masks[j]) === targets[j]))
+      continue;
+    count2++;
+    if (witness === null) witness = x;
+    finalStates.set(key, finalStates.get(key) + 1);
+  }
+  assert2(p.count === count2 && p.witness === witness, "Shared-input fiber count or least witness incorrect");
+  const finalCounts = [...finalStates.values()];
+  assert2(
+    canonicalJson(p.final_state_counts) === canonicalJson(finalCounts),
+    "Shared-input terminal carry-class counts incorrect"
+  );
+  const frontierStates = Array.from({ length: w + 1 }, (_, i) => {
+    const span = 2 ** i;
+    return 1 + new Set(offsets.map((a) => a % span).filter((a) => a !== 0)).size;
+  });
+  const sourceStates = frontierStates.slice(0, -1).reduce((a, b) => a + b, 0);
+  const maxStates = Math.max(...frontierStates);
+  assert2(
+    p.maximum_carry_states === maxStates && p.source_states === sourceStates,
+    "Shared-input frontier state count incorrect"
+  );
+  assert2(p.transition_attempts === 2 * sourceStates, "Shared-input transition count incorrect");
+  assert2(Number.isSafeInteger(p.accepted_live_edges) && p.accepted_live_edges >= 0 && p.accepted_live_edges <= p.transition_attempts, "Shared-input live transition count");
+  assert2(maxStates <= Math.min(offsets.length + 1, limit), "Shared-input sharp carry bound exceeded");
+}
+async function checkMathComputation(source, pkg) {
+  try {
+    const bytes = Uint8Array.from(source);
+    assert2(pkg?.schema === "colony.math-result.v1", "Invalid result schema");
+    assert2(pkg.source_digest === await digestBytes(bytes), "Original source hash mismatch");
+    assert2(pkg.contract_digest === await digestJson(mathContract), "Contract mismatch");
+    const sourceObj = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
+    assert2(keys(sourceObj) === "args|operator", "Source structure");
+    const name = sourceObj.operator;
+    if (pkg.result.verdict === "Unknown") {
+      assert2(pkg.result.operator === "unknown" && pkg.result.scope === "unsupported" && !("candidate" in pkg.result) && !("candidate_digest" in pkg.result), "Malformed Unknown");
+      return { ok: true, kind: "bounded_math_unknown", certifiable: false };
+    }
+    assert2(typeof name === "string" && Object.hasOwn(MATH_CLAIMS, name), "Unsupported exact operator");
+    assert2(pkg.result.verdict === (name === "chain.ordered-decision.v1" ? "Built" : "Certified") && pkg.result.operator === name && pkg.result.scope === MATH_CLAIMS[name], "Claim scope or operator mismatch");
+    assert2(pkg.result.candidate !== void 0 && pkg.result.candidate_digest === await digestJson(pkg.result.candidate), "Candidate digest mismatch");
+    if (name === "carry.frontier.v1") checkCarry(sourceObj.args, pkg.result.candidate);
+    else if (name === "gf2.rank-factor.v1") checkGF2(sourceObj.args, pkg.result.candidate);
+    else if (name === "affine.cost-compose.v1") checkAffine(sourceObj.args, pkg.result.candidate);
+    else if (name === "carry.gf2-projection.v1") checkComposed(sourceObj.args, pkg.result.candidate);
+    else if (name === "cyclic.inverse-fibers.v1") checkCyclicInverse(sourceObj.args, pkg.result.candidate);
+    else if (name === "two-stage.addition-code.v1") checkTwoStageCode(sourceObj.args, pkg.result.candidate);
+    else if (name === "affine.inverse-cells.v1") checkAffineInverseCells(sourceObj.args, pkg.result.candidate);
+    else if (name === "tap-span.fiber-count.v1") checkTapSpanCount(sourceObj.args, pkg.result.candidate);
+    else if (name === "shared-input.masked-count.v1") checkSharedInputMaskedCount(sourceObj.args, pkg.result.candidate);
+    else if (name === "cascade.sum-carry.v1") checkCascade(sourceObj.args, pkg.result.candidate);
+    else if (name === "tensor.nonnegative-rank35.v1") checkRank35(sourceObj.args, pkg.result.candidate);
+    else if (name === "tensor.signed20-product.v1") checkSigned20(sourceObj.args, pkg.result.candidate);
+    else if (name === "gf2.binary-operator-word.v1") checkBinaryWord(sourceObj.args, pkg.result.candidate);
+    else if (name === "cyclic.occupancy-energy.v1") checkCyclicOccupancy(sourceObj.args, pkg.result.candidate);
+    else if (name === "lattice.phase-selection.v1") checkLattice(sourceObj.args, pkg.result.candidate);
+    else if (name === "recurrence.damped-horizon.v1") checkDamped(sourceObj.args, pkg.result.candidate);
+    else if (name === "affine.cycle-defects.v1") checkAffineCycles(sourceObj.args, pkg.result.candidate);
+    else if (name === "taa.quadratic-cost.v1") checkTaaCost(sourceObj.args, pkg.result.candidate);
+    else if (name === "chain.ordered-decision.v1") checkChainOrdered(sourceObj.args, pkg.result.candidate);
+    else throw Error("Unknown exact primitive");
+    return { ok: true, kind: "colony_math_independent_exact_replay", certifiable: false };
+  } catch {
+    return { ok: false, kind: "invalid_mathematical_claim", certifiable: false };
+  }
+}
+  return { checkMathComputation };
+})();
+
 async function main() {
   const args = process.argv.slice(2);
   const cmd = args[0];
   if (!cmd || cmd === "-h" || cmd === "--help" || cmd === "help") return usage();
   if (cmd === "version" || cmd === "--version" || cmd === "-V") return void console.log("speedrunpapi " + VERSION);
-  if (cmd === "claim") {
-    if (!args[1] || !args[2] || !args[3]) return usage();
-    const order = args[1].startsWith("#") ? args[1] : "#" + args[1];
-    const api = (process.env.COLONY_API || "https://api.colony.technology").replace(/\/$/, "");
-    const res = await fetch(api + "/v1/claim", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ order_number: order, confirmation_number: args[2], email: args[3] })
-    });
-    const body = await res.json();
-    if (!res.ok) throw new Error("Claim " + res.status + ": " + (body.error || "failed"));
-    console.log(JSON.stringify({ api_key: body.api_key, balance: body.balance, order }, null, 2));
-    return;
-  }
-  if (cmd === "usage") {
-    const idx = args.indexOf("--key");
-    const token = idx >= 0 ? args[idx + 1] : process.env.COLONY_API_KEY || process.env.EXACTLAB_API_KEY;
-    if (!token) throw new Error("Set COLONY_API_KEY or use --key");
-    const api = (process.env.COLONY_API || "https://api.colony.technology").replace(/\/$/, "");
-    const res = await fetch(api + "/v1/usage", { headers: { authorization: "Bearer " + token } });
-    const body = await res.json();
-    if (!res.ok) throw new Error("Usage " + res.status + ": " + (body.error || "failed"));
-    console.log(JSON.stringify(body, null, 2));
-    return;
+  if (cmd === "check") {
+    if (!args[1] || !args[2]) {
+      console.error("Usage: speedrunpapi check <source.math> <result.json>");
+      process.exit(1);
+    }
+    for (const f of [args[1], args[2]]) if (!fs3.existsSync(path3.resolve(f))) {
+      console.error(f + ": file not found");
+      process.exit(1);
+    }
+    const bytes = new Uint8Array(fs3.readFileSync(path3.resolve(args[1])));
+    let parsed;
+    try {
+      parsed = JSON.parse(fs3.readFileSync(path3.resolve(args[2]), "utf8"));
+    } catch {
+      console.log(JSON.stringify({ source_bound: false, verifier: "invalid_json" }, null, 2));
+      process.exit(1);
+    }
+    const wrapped = parsed?.result?.computation ? parsed.result : parsed;
+    const verdict = await checkMathComputation(bytes, wrapped);
+    console.log(JSON.stringify({ source_bound: verdict.ok, verifier: verdict.kind }, null, 2));
+    process.exit(verdict.ok ? 0 : 1);
   }
   if (cmd === "verify") {
     const sourceIdx = args.indexOf("--source");
@@ -2905,7 +3938,7 @@ async function main() {
     const bound = report?.binding?.r1cs_sha256;
     let res;
     if (report?.schema !== "colony.determinism/1")
-      res = { ok: false, verdict: "Unknown", error: "not a determinism report (results from versions before 0.7.1 were not proofs and cannot be verified; scan again)" };
+      res = { ok: false, verdict: "Unknown", error: "not a determinism report (scan again with current speedrunpapi)" };
     else if (bound && bound !== digest)
       res = { ok: false, verdict: "Unknown", error: `report is bound to ${bound}, but ${sourcePath} is ${digest}` };
     else res = verifyReport(bytes, report);
@@ -2924,14 +3957,10 @@ async function main() {
   if (cmd === "scan") {
     const files = [];
     let batchManifest, sarifPath, reportPath;
-    let api = process.env.EXACTLAB_API || process.env.COLONY_API || "https://api.colony.technology";
-    let key = process.env.EXACTLAB_API_KEY || process.env.COLONY_API_KEY;
-    let json = false, full = false, requireSigned = false;
+    let json = false, full = false;
     const flags = { include: [], assumeBinary: [], strict: false, timeoutMs: 6e5, cexTimeoutMs: 15e3 };
-    const valued = /* @__PURE__ */ new Set([
+    const valued = new Set([
       "--sarif",
-      "--api",
-      "--key",
       "--batch",
       "--report",
       "--main",
@@ -2950,14 +3979,11 @@ async function main() {
       if (arg === "--json") json = true;
       else if (arg === "--full") full = true;
       else if (arg === "--strict") flags.strict = true;
-      else if (arg === "--require-signed") requireSigned = true;
       else if (arg === "--references") {
       } else if (valued.has(arg)) {
         const value = args[++i];
         if (value === void 0) throw new Error("Missing value for " + arg);
         if (arg === "--sarif") sarifPath = value;
-        else if (arg === "--api") api = value;
-        else if (arg === "--key") key = value;
         else if (arg === "--batch") batchManifest = value;
         else if (arg === "--report") reportPath = value;
         else if (arg === "--main") flags.main = value;
@@ -2987,10 +4013,8 @@ async function main() {
       files.unshift(...list.map((x) => path3.isAbsolute(x) ? x : path3.resolve(path3.dirname(abs2), x)));
     }
     if (!files.length) throw new Error("Provide at least one source file or --batch manifest");
-    if (requireSigned && !key) throw new Error("--require-signed needs --key or COLONY_API_KEY");
     const started = performance.now();
     const results = [];
-    const extra = /* @__PURE__ */ new Map();
     const counts = { Certified: 0, Broken: 0, Unknown: 0 };
     const multi = files.length > 1 || Boolean(batchManifest);
     if (reportPath && multi) fs3.mkdirSync(reportPath, { recursive: true });
@@ -3003,18 +4027,6 @@ async function main() {
         if (s.r1cs && path3.extname(file).toLowerCase() === ".circom")
           fs3.writeFileSync(target.replace(/(\.report)?\.json$/i, "") + ".r1cs", s.r1cs);
       }
-      if (key && s.report && s.verdict !== "Unknown") {
-        const registered = await requestCertificate(api, key, s);
-        const certificate = registered.certificate;
-        extra.set(s, {
-          certificate_id: certificate?.id,
-          signed: Boolean(certificate?.signature && certificate.signature_algorithm === "Ed25519"),
-          signature_algorithm: certificate?.signature_algorithm,
-          remaining: registered.remaining
-        });
-      }
-      if (requireSigned && !extra.get(s)?.signed)
-        throw new Error("Signed certificate required for " + file + " (" + s.verdict + ")");
       results.push(s);
     }
     if (sarifPath) fs3.writeFileSync(sarifPath, JSON.stringify({
@@ -3023,7 +4035,7 @@ async function main() {
       runs: results.map((s) => toSarif(s.file, s))
     }, null, 2));
     if (json) {
-      const display = results.map((s) => ({ ...view(s, full), ...extra.get(s) ?? {} }));
+      const display = results.map((s) => view(s, full));
       console.log(JSON.stringify(multi ? {
         schema: "speedrunpapi.scan-batch.v2",
         version: VERSION,
@@ -3033,20 +4045,15 @@ async function main() {
     } else {
       for (const s of results) {
         printHuman(s);
-        const e = extra.get(s);
-        if (e?.certificate_id) console.log("  cert     " + e.certificate_id + (e.signed ? " (Ed25519)" : ""));
         if (reportPath && s.report) console.log("  report   " + (multi ? path3.join(reportPath, s.id + ".report.json") : reportPath));
       }
-      if (multi) console.log(`
-scanned ${results.length}: ${counts.Certified} Certified / ${counts.Broken} Broken / ${counts.Unknown} Unknown; ${ms(performance.now() - started)} wall`);
+      if (multi) console.log(`\nscanned ${results.length}: ${counts.Certified} Certified / ${counts.Broken} Broken / ${counts.Unknown} Unknown; ${ms(performance.now() - started)} wall`);
     }
     process.exit(counts.Broken ? 2 : counts.Unknown ? 3 : 0);
   }
   usage();
   process.exit(1);
 }
-var hostedCommands = /* @__PURE__ */ new Set(["run", "quote", "solve", "optimize", "status", "result", "check", "credits"]);
-if (process.argv[2] === "jobs") process.argv.splice(2, 1);
 if (process.argv[2] === "verify-onnx") {
   const arguments2 = process.argv.slice(3);
   if (arguments2.length !== 2) {
@@ -3070,11 +4077,6 @@ if (process.argv[2] === "verify-onnx") {
       process.exitCode = 1;
     });
   }
-} else if (hostedCommands.has(process.argv[2])) {
-  import("./colony-jobs.mjs").catch((e) => {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  });
 } else {
   main().catch((e) => {
     console.error(e instanceof Error ? e.message : String(e));
