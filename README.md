@@ -291,9 +291,9 @@ Questions: lmtlssss@colony.technology
 ## Connected Softspace Stack
 
 - **softspace** (boundary-locked reversible state spaces, IETF `draft-lmtlssss-softspace-00`): `https://github.com/colony-technology/softspace`
-- **frac** (native Linux on Softspace built on Omarchy with BIOS 3-stage boot and elastic `10^15` B cavity paging): `https://github.com/colony-technology/frac`
+- **frac** (bare-metal native Linux on Softspace built on Omarchy with zero gate simulation, BIOS 3-stage saturation, and elastic `10^15` B cavity paging): `https://github.com/colony-technology/frac`
 - **httpc** (uniform `4,096`-byte conjugate state transfer & co-rotating `HTTPC02`): `https://github.com/colony-technology/httpc`
 - **pricklypair** (keyless physical boundary authority & BIP 360 `P2MR` policy algebra): `https://github.com/colony-technology/pricklypair`
-- **particleaccelerator** (native Softspace GPU cavity engines: `34.13 TH/s @ 1.71 J/TH` Tesla T4 `SSTen-B1-4B`, `10.41 GH/s` Apple M1 `SSRes-128`): `https://github.com/colony-technology/particleaccelerator`
+- **particleaccelerator** (native Softspace GPU cavity engines: `532.31 PH/s` Apple M1 `SSTen-MCT21` 21-cycle resonance, `34.13 TH/s @ 1.71 J/TH` Tesla T4 `SSTen-B1-4B`): `https://github.com/colony-technology/particleaccelerator`
 - **minefield** (shared-state cooperative consensus node, Dual-Lens Hilbert junction, and `Q64.64` settlement): `https://github.com/colony-technology/minefield`
-- **aquarius** (reversible physics & Lean 4.35.0 proofs at `aquariuslab.org`): `https://github.com/aquariuslab/aquarius`
+- **aquarius** (Paper 2.2.0, `290` Lean 4.35.0 proofs across `22` modules, Theorems `A0–A26` at `aquariuslab.org`): `https://github.com/aquariuslab/aquarius`
