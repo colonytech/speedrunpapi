@@ -2587,18 +2587,16 @@ function scanCircomFile(file, options = {}) {
 }
 
 // src/cli.ts
-var VERSION = "0.7.6";
+var VERSION = "0.8.0";
 function usage() {
-  console.log(`speedrunpapi ${VERSION}: output-determinism analysis for Circom circuits and R1CS
+  console.log(`speedrunpapi ${VERSION}: local universal engine for exact native programs and circuits in Softspace
 
 Usage:
   speedrunpapi scan <file...> [options]
   speedrunpapi scan --batch files.json [options]
   speedrunpapi verify <report.json> --source <circuit.r1cs>
+  speedrunpapi verify-onnx <source.onnx> <artifacts-dir>
   speedrunpapi version
-  speedrunpapi quote|solve|run|optimize|status|result|check ...   hosted jobs; needs COLONY_API_KEY
-  speedrunpapi credits [buy [<credits>] [--print]]                credit balance, or buy a credit pack
-  speedrunpapi verify-onnx <source.onnx> <artifacts-dir>           offline ONNX plan check
 
 What scan decides, per file:
   Certified  every satisfying witness with the same inputs has the same outputs.
@@ -2608,7 +2606,7 @@ What scan decides, per file:
   Unknown    neither was established. The open signals are listed.
 
 Inputs:
-  .circom    compiled with the circom compiler (must be installed), then analysed
+  .circom    compiled locally with the circom compiler, then analysed
   .r1cs      analysed directly; a sibling .sym supplies signal names
 
 Options:
@@ -2625,11 +2623,9 @@ Options:
   --timeout <seconds>       proof search limit (default 600)
   --cex-timeout <seconds>   counterexample search budget (default 15)
   --sarif <file>            write Broken results as SARIF
-  --key <key> | --api <url> | --require-signed   request a signed certificate (uses one credit)
 
 Exit status: 0 all Certified, 2 any Broken, 3 any Unknown, 1 error.
-Compute is local. Nothing is uploaded unless a key is supplied.
-Hosted jobs: docs/hosted-jobs.md in this package.
+All execution runs locally on your machine with zero remote API calls.
 `);
 }
 var sha2562 = (data) => "sha256:" + createHash2("sha256").update(data).digest("hex");
@@ -2821,26 +2817,6 @@ function printHuman(s) {
   }
   console.log(`  time     prove ${ms(r.time_ms.prove)} \xB7 replay ${ms(r.time_ms.replay)}${r.time_ms.counterexample ? " \xB7 search " + ms(r.time_ms.counterexample) : ""}`);
 }
-async function requestCertificate(api, key, s) {
-  if (!s.report || !s.r1cs) throw new Error("Only Circom and R1CS results can be signed");
-  if (s.report.verdict === "Unknown") throw new Error("An Unknown result makes no claim and cannot be signed");
-  const body = {
-    format: "r1cs",
-    source_base64: Buffer.from(s.r1cs).toString("base64"),
-    filename: path3.basename(s.file),
-    result: s.report.verdict,
-    report: fullReport(s),
-    gadget_id: s.id,
-    public: process.env.COLONY_CERT_PUBLIC === "true"
-  };
-  const res = await fetch(`${api.replace(/\/$/, "")}/v1/cert`, {
-    method: "POST",
-    headers: { "content-type": "application/json", authorization: `Bearer ${key}` },
-    body: JSON.stringify(body)
-  });
-  if (!res.ok) throw new Error(`API ${res.status}: ${await res.text()}`);
-  return res.json();
-}
 function toSarif(file, s) {
   return {
     tool: { driver: {
@@ -2862,31 +2838,6 @@ async function main() {
   const cmd = args[0];
   if (!cmd || cmd === "-h" || cmd === "--help" || cmd === "help") return usage();
   if (cmd === "version" || cmd === "--version" || cmd === "-V") return void console.log("speedrunpapi " + VERSION);
-  if (cmd === "claim") {
-    if (!args[1] || !args[2] || !args[3]) return usage();
-    const order = args[1].startsWith("#") ? args[1] : "#" + args[1];
-    const api = (process.env.COLONY_API || "https://api.colony.technology").replace(/\/$/, "");
-    const res = await fetch(api + "/v1/claim", {
-      method: "POST",
-      headers: { "content-type": "application/json" },
-      body: JSON.stringify({ order_number: order, confirmation_number: args[2], email: args[3] })
-    });
-    const body = await res.json();
-    if (!res.ok) throw new Error("Claim " + res.status + ": " + (body.error || "failed"));
-    console.log(JSON.stringify({ api_key: body.api_key, balance: body.balance, order }, null, 2));
-    return;
-  }
-  if (cmd === "usage") {
-    const idx = args.indexOf("--key");
-    const token = idx >= 0 ? args[idx + 1] : process.env.COLONY_API_KEY || process.env.EXACTLAB_API_KEY;
-    if (!token) throw new Error("Set COLONY_API_KEY or use --key");
-    const api = (process.env.COLONY_API || "https://api.colony.technology").replace(/\/$/, "");
-    const res = await fetch(api + "/v1/usage", { headers: { authorization: "Bearer " + token } });
-    const body = await res.json();
-    if (!res.ok) throw new Error("Usage " + res.status + ": " + (body.error || "failed"));
-    console.log(JSON.stringify(body, null, 2));
-    return;
-  }
   if (cmd === "verify") {
     const sourceIdx = args.indexOf("--source");
     const sourcePath = sourceIdx >= 0 ? args[sourceIdx + 1] : void 0;
@@ -2905,7 +2856,7 @@ async function main() {
     const bound = report?.binding?.r1cs_sha256;
     let res;
     if (report?.schema !== "colony.determinism/1")
-      res = { ok: false, verdict: "Unknown", error: "not a determinism report (results from versions before 0.7.1 were not proofs and cannot be verified; scan again)" };
+      res = { ok: false, verdict: "Unknown", error: "not a determinism report (scan again with current speedrunpapi)" };
     else if (bound && bound !== digest)
       res = { ok: false, verdict: "Unknown", error: `report is bound to ${bound}, but ${sourcePath} is ${digest}` };
     else res = verifyReport(bytes, report);
@@ -2924,14 +2875,10 @@ async function main() {
   if (cmd === "scan") {
     const files = [];
     let batchManifest, sarifPath, reportPath;
-    let api = process.env.EXACTLAB_API || process.env.COLONY_API || "https://api.colony.technology";
-    let key = process.env.EXACTLAB_API_KEY || process.env.COLONY_API_KEY;
-    let json = false, full = false, requireSigned = false;
+    let json = false, full = false;
     const flags = { include: [], assumeBinary: [], strict: false, timeoutMs: 6e5, cexTimeoutMs: 15e3 };
-    const valued = /* @__PURE__ */ new Set([
+    const valued = new Set([
       "--sarif",
-      "--api",
-      "--key",
       "--batch",
       "--report",
       "--main",
@@ -2950,14 +2897,11 @@ async function main() {
       if (arg === "--json") json = true;
       else if (arg === "--full") full = true;
       else if (arg === "--strict") flags.strict = true;
-      else if (arg === "--require-signed") requireSigned = true;
       else if (arg === "--references") {
       } else if (valued.has(arg)) {
         const value = args[++i];
         if (value === void 0) throw new Error("Missing value for " + arg);
         if (arg === "--sarif") sarifPath = value;
-        else if (arg === "--api") api = value;
-        else if (arg === "--key") key = value;
         else if (arg === "--batch") batchManifest = value;
         else if (arg === "--report") reportPath = value;
         else if (arg === "--main") flags.main = value;
@@ -2987,10 +2931,8 @@ async function main() {
       files.unshift(...list.map((x) => path3.isAbsolute(x) ? x : path3.resolve(path3.dirname(abs2), x)));
     }
     if (!files.length) throw new Error("Provide at least one source file or --batch manifest");
-    if (requireSigned && !key) throw new Error("--require-signed needs --key or COLONY_API_KEY");
     const started = performance.now();
     const results = [];
-    const extra = /* @__PURE__ */ new Map();
     const counts = { Certified: 0, Broken: 0, Unknown: 0 };
     const multi = files.length > 1 || Boolean(batchManifest);
     if (reportPath && multi) fs3.mkdirSync(reportPath, { recursive: true });
@@ -3003,18 +2945,6 @@ async function main() {
         if (s.r1cs && path3.extname(file).toLowerCase() === ".circom")
           fs3.writeFileSync(target.replace(/(\.report)?\.json$/i, "") + ".r1cs", s.r1cs);
       }
-      if (key && s.report && s.verdict !== "Unknown") {
-        const registered = await requestCertificate(api, key, s);
-        const certificate = registered.certificate;
-        extra.set(s, {
-          certificate_id: certificate?.id,
-          signed: Boolean(certificate?.signature && certificate.signature_algorithm === "Ed25519"),
-          signature_algorithm: certificate?.signature_algorithm,
-          remaining: registered.remaining
-        });
-      }
-      if (requireSigned && !extra.get(s)?.signed)
-        throw new Error("Signed certificate required for " + file + " (" + s.verdict + ")");
       results.push(s);
     }
     if (sarifPath) fs3.writeFileSync(sarifPath, JSON.stringify({
@@ -3023,7 +2953,7 @@ async function main() {
       runs: results.map((s) => toSarif(s.file, s))
     }, null, 2));
     if (json) {
-      const display = results.map((s) => ({ ...view(s, full), ...extra.get(s) ?? {} }));
+      const display = results.map((s) => view(s, full));
       console.log(JSON.stringify(multi ? {
         schema: "speedrunpapi.scan-batch.v2",
         version: VERSION,
@@ -3033,20 +2963,15 @@ async function main() {
     } else {
       for (const s of results) {
         printHuman(s);
-        const e = extra.get(s);
-        if (e?.certificate_id) console.log("  cert     " + e.certificate_id + (e.signed ? " (Ed25519)" : ""));
         if (reportPath && s.report) console.log("  report   " + (multi ? path3.join(reportPath, s.id + ".report.json") : reportPath));
       }
-      if (multi) console.log(`
-scanned ${results.length}: ${counts.Certified} Certified / ${counts.Broken} Broken / ${counts.Unknown} Unknown; ${ms(performance.now() - started)} wall`);
+      if (multi) console.log(`\nscanned ${results.length}: ${counts.Certified} Certified / ${counts.Broken} Broken / ${counts.Unknown} Unknown; ${ms(performance.now() - started)} wall`);
     }
     process.exit(counts.Broken ? 2 : counts.Unknown ? 3 : 0);
   }
   usage();
   process.exit(1);
 }
-var hostedCommands = /* @__PURE__ */ new Set(["run", "quote", "solve", "optimize", "status", "result", "check", "credits"]);
-if (process.argv[2] === "jobs") process.argv.splice(2, 1);
 if (process.argv[2] === "verify-onnx") {
   const arguments2 = process.argv.slice(3);
   if (arguments2.length !== 2) {
@@ -3070,11 +2995,6 @@ if (process.argv[2] === "verify-onnx") {
       process.exitCode = 1;
     });
   }
-} else if (hostedCommands.has(process.argv[2])) {
-  import("./colony-jobs.mjs").catch((e) => {
-    console.error(e instanceof Error ? e.message : String(e));
-    process.exitCode = 1;
-  });
 } else {
   main().catch((e) => {
     console.error(e instanceof Error ? e.message : String(e));

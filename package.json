@@ -1,20 +1,17 @@
 {
   "name": "speedrunpapi",
-  "version": "0.7.6",
-  "description": "speedrunpapi, the universal engine: exact results with independent proofs. Output determinism for Circom and R1CS, bounded exact mathematics, bit-exact ONNX plans, audited arithmetic cores, circuit blocks with proofs, exact models",
+  "version": "0.8.0",
+  "description": "speedrunpapi: local universal engine for building and verifying exact native programs and circuits in Softspace (Circom/R1CS output determinism, exact ONNX verification, independent proofs).",
   "type": "module",
   "bin": {
-    "speedrunpapi": "bin/speedrunpapi.mjs",
-    "colony-jobs": "bin/colony-jobs.mjs"
+    "speedrunpapi": "bin/speedrunpapi.mjs"
   },
   "files": [
     "bin/speedrunpapi.mjs",
-    "bin/colony-jobs.mjs",
     "verifiers/onnx/",
     "verifiers/cert/",
     "verifiers/determinism/",
     "examples/",
-    "docs/",
     "README.md",
     "LICENSE.md"
   ],
@@ -26,9 +23,11 @@
     "url": "git+https://github.com/colony-technology/speedrunpapi.git"
   },
   "homepage": "https://colony.technology",
-  "author": "🜘lmtlssss🜐",
+  "author": "\ud83d\udf18lmtlssss\ud83d\udf10",
   "license": "SEE LICENSE IN LICENSE.md",
   "keywords": [
+    "softspace",
+    "aquarius",
     "circom",
     "zk",
     "zero-knowledge",

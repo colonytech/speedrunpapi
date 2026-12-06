@@ -81,7 +81,6 @@ runs:
         COLONY_ASSUME_BINARY: ${{ inputs.assume_binary }}
         COLONY_FAIL_ON_UNKNOWN: ${{ inputs.fail_on_unknown }}
         COLONY_ACTION_PATH: ${{ github.action_path }}
-        COLONY_API_KEY: ${{ inputs.api_key }}
         COLONY_CERT_PUBLIC: ${{ inputs.public }}
       run: |
         set -uo pipefail
@@ -92,7 +91,6 @@ runs:
         if [ -n "$COLONY_MAIN" ]; then args+=(--main "$COLONY_MAIN"); fi
         while IFS= read -r dir; do [ -n "$dir" ] && args+=(--include "$dir"); done <<< "$COLONY_INCLUDE"
         while IFS= read -r pat; do [ -n "$pat" ] && args+=(--assume-binary "$pat"); done <<< "$COLONY_ASSUME_BINARY"
-        if [ -n "$COLONY_API_KEY" ]; then args+=(--require-signed); fi
         mkdir -p colony-reports
         if [ -n "$COLONY_BATCH_MANIFEST" ]; then args+=(--report colony-reports); else args+=(--report colony-reports/result.report.json); fi
         node "$COLONY_ACTION_PATH/bin/speedrunpapi.mjs" scan "${args[@]}" --json > colony-analysis.json
