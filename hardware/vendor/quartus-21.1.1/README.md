@@ -4,7 +4,7 @@
 
 **Tool:** Quartus Prime Lite 21.1.1 Build 850 (Linux x86-64), from supplied Quartus archive. **Part:** Cyclone V `5CGXFC9E7F35C8`.
 
-**Method:** Each combinational source core is enclosed in synchronous input and output registers on one rising-edge `clk`. `udiv` uses `WIDTH=64`. The FPGA project uses virtual interface pins to bypass package I/O limits without removing registers. SDC `create_clock -period 10.000` and `derive_clock_uncertainty`. Default Quartus synthesis and fitter effort; one processor per project for bounded 4 GiB workspace memory. All runs performed in one hosted Linux x86-64 workspace.
+**Method:** Each combinational source core is enclosed in synchronous input and output registers on one rising-edge `clk`. `udiv` uses `WIDTH=64`. The FPGA project uses virtual interface pins to abstract package I/O limits without removing registers. SDC `create_clock -period 10.000` and `derive_clock_uncertainty`. Default Quartus synthesis and fitter effort; one processor per project for bounded 4 GiB workspace memory. All runs performed in one hosted Linux x86-64 workspace.
 
 **Flow:** `quartus_map colony -c colony`; `quartus_fit colony -c colony`; `quartus_sta colony -c colony`. Quartus standard compile flow produces native `.map.rpt`, `.fit.rpt`, `.sta.rpt` files. STA Fmax at the worst of slow 85°C/0°C timing corners is converted to `1000/Fmax` ns. Timings reflect post-fit timing model, not physical board measurements.
 

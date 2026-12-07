@@ -79,7 +79,7 @@ def generate(poly, width, nbytes, k=6, depth=None):
             if o is None:
                 nx.append(x[i])
                 continue
-            if k >= 5 and o >= width:                        # the last parity, the gate and the bypass in one LUT
+            if k >= 5 and o >= width:                        # the last parity, the gate and the pass-through in one LUT
                 fan = [wire(u) for u in names[o][1]]
             else:
                 fan = [wire(o)]
