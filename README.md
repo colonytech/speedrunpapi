@@ -290,7 +290,7 @@ Questions: lmtlssss@colony.technology
 
 ## Connected Softspace Stack
 
-- **softspace** (boundary-locked and nested reversible state spaces, IETF `draft-lmtlssss-softspace-01` Softspace & Softerspace, Submission `173818`): `https://github.com/colony-technology/softspace`
+- **softspace** (boundary-locked and nested reversible state spaces, IETF `draft-lmtlssss-softspace-02` Softspace & Softerspace, Submission `173840`): `https://github.com/colony-technology/softspace`
 - **frac** (bare-metal native Linux on Softspace built on Omarchy with zero gate simulation, BIOS 3-stage saturation, and elastic `10^15` B cavity paging): `https://github.com/colony-technology/frac`
 - **httpc** (uniform `4,096`-byte conjugate state transfer & co-rotating `HTTPC02`): `https://github.com/colony-technology/httpc`
 - **pricklypair** (keyless physical boundary authority & BIP 360 `P2MR` policy algebra): `https://github.com/colony-technology/pricklypair`
