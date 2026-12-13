@@ -2587,7 +2587,7 @@ function scanCircomFile(file, options = {}) {
 }
 
 // src/cli.ts
-var VERSION = "0.8.0";
+var VERSION = "0.8.1";
 function usage() {
   console.log(`speedrunpapi ${VERSION}: local universal engine for exact native programs and circuits in Softspace
 

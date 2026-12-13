@@ -1,6 +1,6 @@
 {
   "name": "speedrunpapi",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "speedrunpapi: local universal engine for building and verifying exact native programs and circuits in Softspace (Circom/R1CS output determinism, exact ONNX verification, independent proofs).",
   "type": "module",
   "bin": {
@@ -20,7 +20,7 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/colony-technology/speedrunpapi.git"
+    "url": "git+https://github.com/colonytech/speedrunpapi.git"
   },
   "homepage": "https://colony.technology",
   "author": "\ud83d\udf18lmtlssss\ud83d\udf10",
