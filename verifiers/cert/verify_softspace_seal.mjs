@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Independent zero-dependency verifier for Cycle 94 / draft-lmtlssss-softspace-04
+// Independent zero-dependency verifier for draft-lmtlssss-softspace-04
 // IMP-9 224 B incremental seals (64 B 4-carrier Pass-H header + 160 B HWM1-ORACLE),
 // 20 B Da'at Borromean envelopes, 160 B HWM1-ORACLE ('HWMO' & 'HWM1') frames,
 // and FMA-independent ISO C11 differential compilation (-ffp-contract=off/on, -O0 == -O3).
@@ -950,7 +950,7 @@ export function runSelfTest() {
   }
 
   // O(changed) sparse range mutation (16 bytes -> touches at most 3 carriers out of 586).
-  const deltaSlice = Buffer.from('IMP9-WAVE2-DELTA', 'utf8');
+  const deltaSlice = Buffer.from('IMP9-SOFTSPACE-D', 'utf8');
   const patch = ssSealCommitRange(vault, { fromEpoch: 1, toEpoch: 2, offset: 700, data: deltaSlice });
   const mutatedPayload = Buffer.from(basePayload);
   deltaSlice.copy(mutatedPayload, 700);

@@ -35,7 +35,7 @@ import {
 const certDir = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(certDir, '..', '..');
 
-test('IMP-9 O(changed) 224 B incremental seal matches Wave 1/Wave 2 vectors, involutory undo memcmp == 0, and 1,792/1,792 + 128/128 bit tamper rejection', () => {
+test('IMP-9 O(changed) 224 B incremental seal matches canonical IMP-9 vectors, involutory undo memcmp == 0, and 1,792/1,792 + 128/128 bit tamper rejection', () => {
   const payload = Buffer.alloc(4096);
   for (let i = 0; i < payload.length; i++) payload[i] = (i * 131 + 17) & 0xff;
 
@@ -95,7 +95,7 @@ test('IMP-9 O(changed) 224 B incremental seal matches Wave 1/Wave 2 vectors, inv
 });
 
 test('Da\'at-20 (20 B) Borromean witness & HWM1-ORACLE (160 B HWMO & HWM1) enforce 160/160 and 1,280/1,280 tamper rejection', () => {
-  // Cross-language Da'at-20 vector parity with Wave 2 particleaccelerator (02da0103325641500200000009010000a048a32c).
+  // Cross-language Da'at-20 vector parity with particleaccelerator (02da0103325641500200000009010000a048a32c).
   const daat = sealDaat20({ tag: 1, arity: 3, refId: 0x50415632, epoch: 2, relCode: 0x0109 });
   assert.equal(daat.length, DAAT20_BYTES);
   assert.equal(daat.toString('hex'), '02da0103325641500200000009010000a048a32c');
@@ -119,7 +119,7 @@ test('Da\'at-20 (20 B) Borromean witness & HWM1-ORACLE (160 B HWMO & HWM1) enfor
   assert.equal(forged.reason, 'coplanar_borromean_forgery');
 
   // 160 B 'HWMO' quartet oracle frame: exhaustive 1,280/1,280 bit tamper catch.
-  const body = Buffer.from('softspace-c94-oracle-payload', 'utf8');
+  const body = Buffer.from('softspace-imp9-oracle-payload', 'utf8');
   const worldRoot = sha256(body);
   const hwmo = sealHwm1Oracle160({
     flags: 0x94,
