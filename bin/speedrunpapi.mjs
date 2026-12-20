@@ -2596,6 +2596,7 @@ Usage:
   speedrunpapi scan --batch files.json [options]
   speedrunpapi verify <report.json> --source <circuit.r1cs>
   speedrunpapi check <source.math> <result.json>
+  speedrunpapi verify-ksat [native-binary]
   speedrunpapi verify-onnx <source.onnx> <artifacts-dir>
   speedrunpapi version
 
@@ -4054,17 +4055,25 @@ async function main() {
   usage();
   process.exit(1);
 }
-if (process.argv[2] === "verify-onnx") {
+if (process.argv[2] === "verify-ksat") {
+  import("../verifiers/cert/verify_softspace_seal.mjs").then(({ verifySubexpKsatNative }) => {
+    const res = verifySubexpKsatNative(process.argv[3] || null);
+    console.log(JSON.stringify(res, null, 2));
+    process.exitCode = res.ok ? 0 : 1;
+  }).catch((e) => {
+    console.error(e instanceof Error ? e.message : String(e));
+    process.exitCode = 1;
+  });
+} else if (process.argv[2] === "verify-onnx") {
   const arguments2 = process.argv.slice(3);
   if (arguments2.length !== 2) {
     console.error("Usage: speedrunpapi verify-onnx <source.onnx> <artifacts-dir>");
     process.exitCode = 2;
   } else {
     Promise.all([import("node:child_process"), import("node:fs"), import("node:url")]).then(([child, fileSystem, url]) => {
-      const locations = ["../verifiers/onnx/independent_plan.py", "./verifiers/onnx/independent_plan.py"];
-      const verifier = locations.map((p) => url.fileURLToPath(new URL(p, import.meta.url))).find((p) => fileSystem.existsSync(p));
-      if (!verifier) throw new Error("Independent ONNX checker is missing from this installation");
-      const python = process.env.COLONY_PYTHON || process.env.PYTHON || "python3";
+      const verifier = url.fileURLToPath(new URL("../verifiers/onnx/independent_plan.py", import.meta.url));
+      if (!fileSystem.existsSync(verifier)) throw new Error("Independent ONNX checker is missing from this installation");
+      const python = process.env.COLONY_PYTHON || "python3";
       const checked = child.spawnSync(
         python,
         [verifier, "--source", arguments2[0], "--artifacts", arguments2[1]],

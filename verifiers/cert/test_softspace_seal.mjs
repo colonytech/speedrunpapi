@@ -27,6 +27,7 @@ import {
   ssSealPack224,
   ssSealVerify224,
   verifyC11FmaDifferential,
+  verifySubexpKsatNative,
   REFERENCE_FMA_SAFE_C11_SOURCE,
   NEGATIVE_CONTROL_FMA_SENSITIVE_C11_SOURCE,
   runSelfTest
@@ -196,4 +197,24 @@ test('CLI --self-test and existing certificate & proof-bundle verifiers operate 
     { encoding: 'utf8' }
   );
   assert.equal(checkRun.status, 0, checkRun.stderr || checkRun.stdout);
+
+  // Native c95_subexp_ksat_counter runs through active verifier path and fails closed if stripped.
+  const ksatOk = verifySubexpKsatNative();
+  assert.equal(ksatOk.ok, true);
+  assert.equal(ksatOk.status, 'verified');
+  assert.equal(ksatOk.negative_control, 'REFUSED_STATE_MISMATCH');
+  assert(ksatOk.n30_node_reduction_factor > 50);
+
+  const ksatMissing = verifySubexpKsatNative(path.join(repoRoot, 'build', 'nonexistent_ksat_bin'));
+  assert.equal(ksatMissing.ok, false);
+  assert.equal(ksatMissing.status, 'native_binary_missing');
+
+  // Deduplicated python/src/speedrunpapi/speedrunpapi.mjs delegates directly to canonical bin/speedrunpapi.mjs.
+  const pyRun = spawnSync(
+    process.execPath,
+    [path.join(repoRoot, 'python', 'src', 'speedrunpapi', 'speedrunpapi.mjs'), 'verify-ksat'],
+    { encoding: 'utf8' }
+  );
+  assert.equal(pyRun.status, 0, pyRun.stderr || pyRun.stdout);
+  assert.equal(JSON.parse(pyRun.stdout).ok, true);
 });

@@ -937,6 +937,76 @@ export function verifyC11FmaDifferential(
   };
 }
 
+export function verifySubexpKsatNative(binPath = null) {
+  const defaultBin = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    '..',
+    '..',
+    'build',
+    'c95_subexp_ksat_counter'
+  );
+  const resolved = binPath ? path.resolve(binPath) : defaultBin;
+  if (!fs.existsSync(resolved)) {
+    return {
+      ok: false,
+      status: 'native_binary_missing',
+      reason: 'c95_subexp_ksat_counter_missing',
+      binary: resolved
+    };
+  }
+  let stdoutBuf;
+  try {
+    stdoutBuf = execFileSync(resolved, [], { stdio: 'pipe', timeout: 30000 });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 'native_exec_failed',
+      reason: 'c95_subexp_ksat_counter_exec_error',
+      detail: String(err.stderr ? err.stderr.toString('utf8') : err.message).slice(0, 400)
+    };
+  }
+  const text = stdoutBuf.toString('utf8');
+  const kv = Object.create(null);
+  for (const line of text.split(/\r?\n/)) {
+    const eq = line.indexOf('=');
+    if (eq > 0) kv[line.slice(0, eq).trim()] = line.slice(eq + 1).trim();
+  }
+  const passed = kv.STATUS === 'PASS' && kv.NEGATIVE_CONTROL === 'REFUSED_STATE_MISMATCH';
+  if (!passed) {
+    return {
+      ok: false,
+      status: 'state_mismatch',
+      reason: 'c95_subexp_ksat_counter_failed',
+      fields: kv
+    };
+  }
+  const vault = ssSealInit(stdoutBuf, { domain: DEFAULT_SEAL_DOMAIN, epoch: 1, key: DEFAULT_SEAL_KEY });
+  const seal224 = ssSealPack224(vault);
+  const sealCheck = ssSealVerify224(seal224, stdoutBuf, {
+    domain: DEFAULT_SEAL_DOMAIN,
+    expectedEpoch: 1,
+    key: DEFAULT_SEAL_KEY
+  });
+  if (!sealCheck.ok) {
+    return {
+      ok: false,
+      status: 'altered',
+      reason: 'c95_subexp_ksat_seal_mismatch'
+    };
+  }
+  return {
+    ok: true,
+    status: 'verified',
+    kernel: kv.KERNEL || 'c95_subexp_ksat_counter',
+    brute_force_cases: kv.BRUTE_FORCE_CASES || null,
+    n30_node_reduction_factor: Number(kv.N30_NODE_REDUCTION_FACTOR || 0),
+    peak_poly_stack_bytes: Number(kv.PEAK_POLY_STACK_BYTES || 0),
+    negative_control: kv.NEGATIVE_CONTROL,
+    transcript_sha256: sha256(stdoutBuf).toString('hex'),
+    seal224_prefix_hex: seal224.subarray(0, 16).toString('hex')
+  };
+}
+
 export function runSelfTest() {
   const nbytes = 4096;
   const basePayload = Buffer.alloc(nbytes);
@@ -1001,6 +1071,9 @@ export function runSelfTest() {
   const c11Safe = verifyC11FmaDifferential(REFERENCE_FMA_SAFE_C11_SOURCE);
   if (!c11Safe.ok) throw new Error(`FMA-safe C11 check failed: ${c11Safe.reason}`);
 
+  const ksat = verifySubexpKsatNative();
+  if (!ksat.ok) throw new Error(`native c95_subexp_ksat_counter failed closed: ${ksat.reason}`);
+
   return {
     ok: true,
     schema: 'speedrunpapi.softspace.seal-verifier.v1',
@@ -1019,6 +1092,7 @@ export function runSelfTest() {
       fp_contract_off_eq_on: c11Safe.fp_contract_off_eq_on,
       canonical_sha256: c11Safe.canonical_sha256
     },
+    native_ksat: ksat,
     daat20_hex: daat.toString('hex'),
     seal_e1_prefix_hex: sealE1.subarray(0, 16).toString('hex')
   };
@@ -1041,8 +1115,12 @@ if (isMain) {
     const res = ssSealVerify224(sealBytes, payload, { expectedEpoch: epoch });
     console.log(JSON.stringify(res, null, 2));
     process.exit(res.ok ? 0 : 1);
+  } else if (args[0] === '--verify-ksat') {
+    const res = verifySubexpKsatNative(args[1] || null);
+    console.log(JSON.stringify(res, null, 2));
+    process.exit(res.ok ? 0 : 1);
   } else {
-    console.error('Usage: node verify_softspace_seal.mjs <--self-test | --verify-c11 <file.c> | --verify-seal <seal.bin> <payload> [epoch]>');
+    console.error('Usage: node verify_softspace_seal.mjs <--self-test | --verify-ksat [bin] | --verify-c11 <file.c> | --verify-seal <seal.bin> <payload> [epoch]>');
     process.exit(2);
   }
 }
