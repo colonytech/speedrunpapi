@@ -113,7 +113,7 @@ The claim-A runs with m = 15 give the same counts as those with m = 3, also with
   - With w10 inverted, a = b = c = 0 gives p = 192, both remainders 0 and the wire above the top 0: an escape.
   - Fault simulation on it: 382 escapes.
 
-## What the applicant can and cannot claim from this folder
+## delivered evidence and applicant integration scope
 
 As in [`../mul-selfcheck/evidence.md`](../mul-selfcheck/evidence.md), with the addend among the inputs.
 

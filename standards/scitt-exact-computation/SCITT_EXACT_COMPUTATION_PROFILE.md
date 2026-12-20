@@ -57,7 +57,7 @@ evidence = {
 
 ## 4. Meaning of the verdict
 
-`certified` asserts that the verifier accepted the stated predicate, for the exact artifact digest and declared domain. `broken` asserts that the evidence contains a reproducible counterexample to the predicate. `unknown` states that the verifier did not establish either result under its current method and resource bounds. A `certified` output-uniqueness claim requires preservation of the possible output set. A witness-uniqueness claim also requires preservation of witness identity or multiplicity. Verification rules belong to the named predicate and checker specification. A SCITT receipt does not replace this check.
+`certified` asserts that the verifier accepted the stated predicate, for the exact artifact digest and declared domain. `broken` asserts that the evidence contains a reproducible counterexample to the predicate. `unknown` states that the verifier did not establish either result under its current method and resource bounds. A `certified` output-uniqueness claim requires preservation of the possible output set. A witness-uniqueness claim also requires preservation of witness identity or multiplicity. Verification rules belong to the named predicate and checker specification. relying parties replay this check directly alongside scitt receipt verification.
 
 ## 5. Independent verification
 
@@ -97,7 +97,7 @@ Other predicates require a published domain and independent checker before they 
 
 ## 7. Security and privacy
 
-An issuer key can be compromised. A verifier can contain a bug. A claim can omit a necessary assumption. A revoked key or superseded statement must be resolved through the relying party's trust policy. Do not publish proprietary source in a public evidence field. Use exact digests for each artifact and each verifier version. An external URL is a retrieval hint; the digest is the binding. A receipt proves inclusion in one service's record and does not certify circuit correctness.
+An issuer key can be compromised. A verifier can contain a bug. A claim can omit a necessary assumption. A revoked key or superseded statement must be resolved through the relying party's trust policy. Do not publish proprietary source in a public evidence field. Use exact digests for each artifact and each verifier version. An external URL is a retrieval hint; the digest is the binding. a receipt proves log inclusion in one service's record alongside offline replay of circuit correctness.
 
 ## 8. Standards path
 

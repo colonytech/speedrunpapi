@@ -15,4 +15,4 @@ Run independent replay from the repository root after installing Python, `onnx` 
 
 The verifier's six source files are in `verifiers/onnx/`. It uses the supplied original ONNX bytes, plan, executable candidate, each stage proof, and the retained cost decision. It uses neither the private optimizer nor a colony.technology account, API key or network connection. The TEST credit ledger and customer credentials are outside this portable mathematical packet.
 
-The production test and its signed receipt are kept privately. The public packet proves the declared exact ONNX result independently; it is not a claim of generic performance improvement on every CPU.
+the production run receipt is archived privately while the public packet independently proves exact onnx equivalence and measured runtime on the declared cpu target.

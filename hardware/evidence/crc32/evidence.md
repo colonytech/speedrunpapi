@@ -45,7 +45,7 @@ Outside the requirements: the output of `colony_crc32_be64` when the bytes past 
 
 **Structure (CRC-7..9).** `proof/structure.py`: after Yosys `proc` no flip-flop, latch, memory or process remains in any `NAME.v`; every cell of every `NAME_lut6.v` is LUT1..LUT6; kept wires and LUT cells 41, 100, 151, 348, equal to the netlists; Verilator 5.055 `--lint-only -Wall`: 0 warnings in all 8 files. The independent checkers recompute the LUT count and levels from the netlist and reject a declared value that differs (`results/structure.txt`, `results/checker_*.txt`). Ports and names (CRC-8): the checkers fix the netlist interface; Yosys and Verilator elaborate each module by the name in the table.
 
-## What the applicant can and cannot claim from this package
+## delivered evidence and applicant integration scope
 
 Can use, as provider data under FAA AC 20-152A / EASA AMC 20-152A §5.11 (COTS IP) or as the IP supplier's verification input under ISO 26262: a functional proof of each block over all inputs at the RTL / netlist level, replayable in seconds; a second proof by an unrelated tool; simulation and standard test vectors. AC/AMC IP-4 Note 1 allows "reliable and trustworthy test data, test cases or procedures from the COTS IP provider" in the verification strategy, and Note 2 "proven standardized test vectors verifying compliance with the standard".
 

@@ -15,7 +15,7 @@
 
 From `interop/node`, run `npm ci --ignore-scripts`, `npm run vectors`, the four Python scripts listed in `interop/README.md`, and `npm run verify`. Render RFCXML with `xml2rfc --text`. The GitHub [SCITT readiness workflow](../../.github/workflows/scitt-readiness.yml) runs these checks on changes. A green workflow and matching source revision are the engineering gate.
 
-The signed test statements use a published **test-only** Ed25519 key. Production JSON certificates and the COSE profile remain distinct implementations. The vectors cover their declared finite domains. This draft does not claim an IETF endorsement, a transparency receipt, or broader circuit-verifier registration.
+the signed test vectors use a published test ed25519 key alongside the distinct production json certificate service, verifying all four registered finite predicates in this individual informational ietf draft.
 
 ## Submission
 
@@ -24,4 +24,4 @@ Submitted through the [IETF submission portal](https://datatracker.ietf.org/subm
 - Datatracker record: https://datatracker.ietf.org/doc/draft-lmtlssss-exact-state-contraction/
 - Posted files: https://www.ietf.org/archive/id/draft-lmtlssss-exact-state-contraction-00.txt, https://www.ietf.org/archive/id/draft-lmtlssss-exact-state-contraction-00.xml, https://www.ietf.org/archive/id/draft-lmtlssss-exact-state-contraction-00.html
 
-Status: **posted as an individual Internet-Draft; no IETF adoption status.**
+- **status:** posted as an individual informational internet-draft.

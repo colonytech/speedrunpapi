@@ -73,7 +73,7 @@ Outside the requirements:
 | d8 | 41 | 41 | 2 (r = 1 none) | accepted | 1,315 of 1,315 | 839 faults, 0 escapes | 12 and 26 nets escape, same in all three methods | 41, 56, 103, 177 |
 | d32 | 100 | 66 | 2 (r = 1 none) | accepted | 6,439 of 6,439 | 4,788 faults, 0 escapes | 29 and 47 nets escape, same in all three methods | 100, 114, 221, 354 |
 
-## What the applicant can and cannot claim from this package
+## delivered evidence and applicant integration scope
 
 Can use: for the fault set of SC-3 in this block, a proof over all inputs that every fault that changes `o` raises the alarm, by two unrelated methods, with the faults and the escapes of the negative controls listed by name; and the cost against duplicate and compare in one flow. A safety analysis that counts diagnostic coverage per fault model can use this as the analysis of the block's safety mechanism instead of a sampled fault-injection campaign.
 

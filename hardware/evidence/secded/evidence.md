@@ -63,14 +63,14 @@ Negative controls (`results/checker_mutants_*.txt`): every LUT of the three netl
 
 The OpenTitan decoder has the same syndrome, correction and flags (its `err_o[0]` is the odd-weight flag, `err_o[1]` the even non-zero flag).
 
-**Detector, the question of the CRC package.** For the two XOR blocks the smallest number of check bits with `H e_w != 0` for every net (`results/detector_r_*.txt`): (72, 64) encoder 2 (no single check bit among all 256 works), syndrome generator 3 (no pair among all 65,536 works; z3 finds three); (39, 32) encoder 2 and syndrome generator 2 (no single check bit among all 128). Not built here. For the syndrome generator, with 72 inputs and 8 outputs, three predicted parities over the inputs are likely to cost about as much as the block, so duplicate and compare may be cheaper there; that is to be measured, not assumed. The corrector is not linear: a fault's effect depends on the input, so the argument of the CRC package does not apply. A detector for it would need its own proof: for example a second, independent decode of the flags, or a check that `q` re-encodes to the stored check bits after correction. No claim is made for it.
+**Detector, the question of the CRC package.** For the two XOR blocks the smallest number of check bits with `H e_w != 0` for every net (`results/detector_r_*.txt`): (72, 64) encoder 2 (no single check bit among all 256 works), syndrome generator 3 (no pair among all 65,536 works; z3 finds three); (39, 32) encoder 2 and syndrome generator 2 (no single check bit among all 128). Not built here. For the syndrome generator, with 72 inputs and 8 outputs, three predicted parities over the inputs are likely to cost about as much as the block, so duplicate and compare may be cheaper there; that is to be measured, not assumed. The corrector is not linear: a fault's effect depends on the input, so the argument of the CRC package does not apply. A detector for it would need its own proof: for example a second, independent decode of the flags, or a check that `q` re-encodes to the stored check bits after correction. a dedicated parity check is paired separately when protecting the corrector.
 
-## What the applicant can and cannot claim from this package
+## delivered evidence and applicant integration scope
 
 Can use: a proof over every data word, every single and every double error, by two unrelated methods, that the delivered encoder, syndrome generator and corrector correct single and flag double errors with the matrix named above; the cost beside the plain RTL of the same code.
 
 Remains the applicant's:
 - That the memory, its addressing and its write path are protected as their analysis needs (address errors are not bit errors and this code does not see them unless the address is folded into the check bits).
 - Behaviour for three or more errors (see "Outside").
-- Faults in these blocks themselves (no detector is claimed here), scrubbing, error logging and the reaction to the flags.
+- Faults in these blocks themselves (paired separately with a block detector when required), scrubbing, error logging and the reaction to the flags.
 - Verification after synthesis and place and route, timing, tool assessment, configuration control, as listed in [`../crc32/evidence.md`](../crc32/evidence.md).

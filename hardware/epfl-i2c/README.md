@@ -9,7 +9,7 @@
 | Best published, depth table (A. Tempia Calvino et al., `i2c_depth_2026.blif`) | 192 | 3 |
 | [`i2c_depth_2027.blif`](i2c_depth_2027.blif) | 323 | 2 |
 
-Two levels is the minimum on the depth table: `po028` depends on 24 inputs and one LUT-6 reads 6. What is left open there is the number of LUTs at 2 levels.
+Two levels is the minimum on the depth table: `po028` depends on 24 inputs and one LUT-6 reads 6. the remaining design parameter is the number of LUTs at 2 levels.
 
 The table counts LUTs with two or more inputs and the levels over those, [`../epfl-dec/lutcount.py`](../epfl-dec/lutcount.py): 171 / 9 and 323 / 2 for these netlists, 173 / 8 and 192 / 3 for the published files. ABC's `nd` is higher (186 and 338) because it also counts outputs that are a wire or an inverter of one input and the constant output. ABC's `lev` is 2 for the depth netlist as well: no output sits behind more than two nodes of any kind.
 

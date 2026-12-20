@@ -143,7 +143,7 @@ Outside the requirements, and not claimed:
   - With w4 inverted, a = 255 and b = 191 give p = 48129 against a × b = 48705. Both remainders are 0 and the wire above the top is 0: an escape.
   - Fault simulation on it: 12 escapes. The first is w65 stuck at 1 at a = 223, b = 135.
 
-## What the applicant can and cannot claim from this folder
+## delivered evidence and applicant integration scope
 
 Can use, as provider data:
 - A proof, at netlist level and for every input, that the multiplier multiplies.
