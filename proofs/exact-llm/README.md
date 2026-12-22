@@ -139,7 +139,7 @@ A fourth route, `exact16-t3`, run where a C compiler is installed, not on Window
 | `exact16-f64` | `b0cc875f…0b4460` | `a800ebad…7613cc` |
 | `exact16-t3`, 8 threads | `b0cc875f…0b4460` | `a800ebad…7613cc` |
 
-MATCH on both, 0 clamped (`record/t3-m1.txt`). The M1 was shared with other jobs during this run, so its seconds are not a measure of either route. Rerun of this code on the M1, with the kernel built and every weight stream compiled afresh from the weights (`record/t3-m1-rerun.txt`):
+MATCH on both, 0 clamped (`record/t3-m1.txt`). Concurrent jobs shared the M1 during this run. Use it to compare outputs. For the timed rerun on the M1, we rebuilt the kernel and compiled each weight stream again from the weights. The timings appear in `record/t3-m1-rerun.txt`.
 - `routes_test.py`: 42 cases on four routes, 0 different;
 - `check --routes t3`: exact MATCH, and the t3 route MATCH with 0 clamped;
 - `t3_nomul.py` on that kernel: no multiply or divide in 517 instructions; on `t3.c` as it is here, with its thread fallback, none in 525 (`record/t3-token-rerun.txt`). Per token at the last position (context 64, `t3_count.py`, the kernel's counters): 459,184,492 digit adds and subtracts in the weight products, as the digit census predicts, and 6,549,504 Horner adds; 1,408,559 and 6,442,304 in the peeled terms; 11,875,560 and 1,658,880 in the attention (scores 5,007,459, p·vh 900,330, p·vl 5,967,771, Horner 552,960 each); 1,271,526 and 4,451,136 element-wise; 492,841,961 adds and subtracts in all. `t3_nomul.py`: the kernel's disassembly holds no multiply, multiply-add or divide instruction and calls no library multiply or divide (Apple clang, arm64: 0 of 525 instructions, 510 in the five functions of `t3.c` and 15 in its call stubs). It does report the `mul` in `t3.c` built without its `KEEP` barriers, and the calls `__mulsi3` (a multiply built for rv32i) and `___divti3` (a 128-bit divide on arm64 macOS). `t3_rv32.c`: the stream machine, freestanding, compiled for rv32i (no M extension) by LLVM: 45 instructions, none a multiply, no library multiply; compiled only, not run.
@@ -165,7 +165,7 @@ Known limits of t3: an input index is 14 bits, so a product has at most 16,383 i
 | --- | --- | --- |
 | `exact16-t3-token`, 64 lanes, 8 threads | `b0cc875f…0b4460` | `a800ebad…7613cc` |
 
-MATCH, 0 clamped, 20,174 p held at 2^15 − 1 (the count of batch 1 above), 0 brackets failed. On this route `check` prints DIFFERENT if any bracket or guard in the kernel fails, even when the hashes are equal. The M1 was shared with other jobs during this run, so its seconds are not a measure of the route. The kernel's counters for the last token of the first 64 text tokens (position 63, the census window; `t3_token_count.py`, every position equal to `exact16-f64`): 519,274,279 operations. That is 477,853,222 adds and 20,175,744 Horner adds, 2,052,875 constant shifts and 535,296 shifts by data, 2,268,288 logic operations, 16,239,094 looks and 149,760 table reads. The 52,477 divisions take 1,292,392 sign tests and the 61 square roots 2,013, plus 52,538 bracket tests. `record/t3-token-m1.txt`, `record/t3-token-count.json`.
+MATCH, 0 clamped, 20,174 p held at 2^15 − 1 (the count of batch 1 above), 0 brackets failed. On this route `check` prints DIFFERENT if any bracket or guard in the kernel fails, even when the hashes are equal. Concurrent jobs shared the M1 during this run. Use this record to check agreement, since the timing includes contention. The kernel's counters for the last token of the first 64 text tokens (position 63, the census window; `t3_token_count.py`, every position equal to `exact16-f64`): 519,274,279 operations. That is 477,853,222 adds and 20,175,744 Horner adds, 2,052,875 constant shifts and 535,296 shifts by data, 2,268,288 logic operations, 16,239,094 looks and 149,760 table reads. The 52,477 divisions take 1,292,392 sign tests and the 61 square roots 2,013, plus 52,538 bracket tests. `record/t3-token-m1.txt`, `record/t3-token-count.json`.
 
 Limits of t3-token:
 - SmolLM2-135M only: the kernel's sizes are constants of `t3_token.c`, and `T3Token` asserts the model;
@@ -195,7 +195,7 @@ On the runners, the workflow runs `check --model SmolLM2-135M --routes t3-token 
 
 Each position matches the host and gives the same greedy next token. The kernel's count of failed brackets and guards is 0. `record/t3-token-rerun.txt` has this run. `record/t3-rv32-qemu.txt` has the first run, of the kernel before its guards: the same hashes, with 8,358 instructions in the ELF and about 615,600 more instructions per token. The compiler laid out the kernel differently; the counted operations are the same.
 
-What ran on the emulator and what did not: one prompt of 5 tokens, compared with the host kernel's logits position by position. Not the 64-prompt check and its pinned pair; not a RISC-V chip.
+The RISC-V emulator ran one five-token prompt. At every position we compared its logits with the host kernel. The 64-prompt run and its pinned pair belong to the separate host check.
 
 ## Larger models
 
