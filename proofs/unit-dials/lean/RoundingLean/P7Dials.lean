@@ -1,4 +1,10 @@
-import Mathlib
+import Mathlib.RingTheory.Coprime.Lemmas
+import Mathlib.Data.Int.ModEq
+import Mathlib.Algebra.BigOperators.Fin
+import Mathlib.Algebra.BigOperators.Ring.Finset
+import Mathlib.RingTheory.Coprime.Basic
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.Linarith
 
 /-!
 # Unit dials: the unit criterion for every number of dials, two dials, the δ lines and the
