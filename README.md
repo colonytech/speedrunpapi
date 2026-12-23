@@ -10,8 +10,6 @@ An under-constrained circuit accepts more than one output for the same input, so
 | `Broken` | Two satisfying witnesses share every input and differ on an output. | Both witnesses, re-evaluated against every constraint |
 | `Unknown` | Neither was established. | The signals that are still open, and why |
 
-A circuit it cannot decide is `Unknown`.
-
 ## quick start
 
 Requires Node.js 20+ and the [circom](https://github.com/iden3/circom/blob/master/mkdocs/docs/getting-started/installation.md) compiler 2.x for `.circom` input.
