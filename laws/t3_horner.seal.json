@@ -1,0 +1,6 @@
+{"glean": "0.8.0", "world": "t3_machine", "closed": true, "bytes": "sizeof(int64_t) * (8) + sizeof(int64_t) * (8) + sizeof(uint64_t) * (8)",
+ "registers": [{"name": "acc", "type": "int64_t", "from": -9223372036854775808, "numbers": 18446744073709551616, "laid": ["8"]}, {"name": "out", "type": "int64_t", "from": -9223372036854775808, "numbers": 18446744073709551616, "laid": ["8"]}, {"name": "cnt", "type": "uint64_t", "from": 0, "numbers": 18446744073709551616, "laid": ["8"]}],
+ "lent": [],
+ "fns": ["t3_round"],
+ "laws": [{"name": "t3_accum", "given": "t3_machine *w, int64_t lane, int64_t op, int64_t x", "rungs": 0, "borrows": 0, "strung": 0, "asks": []}, {"name": "t3_horner_mac", "given": "t3_machine *w, int64_t lane, int64_t x, int64_t wt", "rungs": 0, "borrows": 0, "strung": 0, "asks": []}, {"name": "t3_emit_round", "given": "t3_machine *w, int64_t lane, int64_t k", "rungs": 0, "borrows": 0, "strung": 0, "asks": []}],
+ "foreign": []}
