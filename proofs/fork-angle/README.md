@@ -44,7 +44,7 @@ So every reading on this page is a reading of the authors' circular fits, not of
 | nitrogen with 5 percent oxygen | 45 | 86.0 (75.2, 98.8) | 73.4 |
 | all | 689 | 87.1 (79.8, 98.8) | 75.6 (70.2, 82.1) |
 
-The stored Angle and the arcs at their first points go together at rank correlation 0.943, with a median difference of 11.6 degrees (quartiles 8.3 and 17.0). The two daughters' first stored points lie 0.97 mm apart (median), so the stored arcs start at the fork. How and where the authors' Angle is taken the record does not say. Why it is 11.6 degrees wider than the tangents of the stored arcs there is not known to us: it depends on how Gamma1 and Gamma2 are defined. `record/own.txt` also prints, for each condition, 11.6 degrees restated as millimetres at the arcs' 2.05 degrees per mm; no split lies there and the page does not use it. The paper gives 80 to 96 degrees in air; its tables are not recomputed here.
+The stored Angle and the arcs at their first points go together at rank correlation 0.943, with a median difference of 11.6 degrees (quartiles 8.3 and 17.0). The two daughters' first stored points lie 0.97 mm apart (median), so the stored arcs start at the fork. How and where the authors' Angle is taken the record does not say. Why it is 11.6 degrees wider than the tangents of the stored arcs there remains unknown: it depends on how Gamma1 and Gamma2 are defined. `record/own.txt` also prints, for each condition, 11.6 degrees restated as millimetres at the arcs' 2.05 degrees per mm; no split lies there and the page does not use it. The paper gives 80 to 96 degrees in air; its tables are not recomputed here.
 
 ## The reader and its control
 

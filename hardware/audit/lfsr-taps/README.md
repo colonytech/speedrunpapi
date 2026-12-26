@@ -1,6 +1,6 @@
 # LFSR feedback-tap tables: maximal period of every entry
 
-Hardware libraries ship tables of feedback taps that are meant to give a linear-feedback shift register its longest period, 2^n − 1. We tested every entry of four such tables, under every update rule that reads it, for that period. One entry is not maximal: the 16-bit register of PULP common_cells. The tables of Chisel and OpenTitan are maximal in all 2,568 entries.
+hardware libraries ship tables of feedback taps that are meant to give a linear-feedback shift register its longest period, 2^n − 1. this audit tests every entry of four such tables, under every update rule that reads it, for that period. one entry is not maximal: the 16-bit register of PULP `common_cells`. the tables of Chisel and OpenTitan are maximal in all 2,568 entries.
 
 | Library, commit | Table | Entries tested | Maximal | Not maximal |
 | --- | --- | --- | --- | --- |

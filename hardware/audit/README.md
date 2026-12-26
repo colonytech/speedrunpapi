@@ -1,8 +1,8 @@
-# Arithmetic audits of open cores and libraries
+# arithmetic audits of open cores and libraries
 
-We check RTL cores and software libraries against exact arithmetic. The inputs cover subnormal operands and results, both exponent limits, significands that round up into the next binade, exact ties, signed zeros and infinities.
+this audit checks RTL cores and software libraries against exact arithmetic. the inputs cover subnormal operands and results, both exponent limits, significands that round up into the next binade, exact ties, signed zeros and infinities.
 
-For RTL cores the reference is IEEE 754 round to nearest even from the host. The other rounding modes use integer arithmetic. For software libraries and the IEEE 1076 packages, we treat operands as exact fractions, do the operation exactly and round once in every mode. The last column links each wrong result reported upstream; most rows have a one-line reproducer further down the page.
+for RTL cores the reference is IEEE 754 round to nearest even from the host. the other rounding modes use integer arithmetic. for software libraries and the IEEE 1076 packages, operands are treated as exact fractions, evaluated exactly, and rounded once in every mode. the last column links each wrong result reported upstream; most rows have a one-line reproducer further down the page.
 
 ## Results
 
